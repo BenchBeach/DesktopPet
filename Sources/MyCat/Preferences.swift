@@ -1,0 +1,134 @@
+import AppKit
+
+enum RoomScale: Int, CaseIterable {
+    case small = 1
+    case standard
+    case large
+
+    var title: String {
+        switch self {
+        case .small: "紧凑"
+        case .standard: "标准"
+        case .large: "大"
+        }
+    }
+
+    func fit(canvas: CGSize, in available: CGSize) -> CGSize {
+        let multiplier = max(1, min(CGFloat(rawValue), floor(available.width / canvas.width), floor(available.height / canvas.height)))
+        return CGSize(width: canvas.width * multiplier, height: canvas.height * multiplier)
+    }
+}
+
+@MainActor
+final class PreferencesController: NSWindowController {
+    enum Change {
+        case scale(RoomScale)
+        case quiet(Bool)
+        case follow(Bool)
+        case passThrough(Bool)
+    }
+
+    var onChange: ((Change) -> Void)?
+    private let sizeControl = NSSegmentedControl(
+        labels: RoomScale.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil
+    )
+    private let followControl = NSButton(checkboxWithTitle: "跟随电脑键鼠", target: nil, action: nil)
+    private let quietControl = NSButton(checkboxWithTitle: "安静模式", target: nil, action: nil)
+    private let passControl = NSButton(checkboxWithTitle: "鼠标穿透", target: nil, action: nil)
+
+    init() {
+        let panel = NSPanel(
+            contentRect: CGRect(x: 0, y: 0, width: 424, height: 328),
+            styleMask: [.titled, .closable], backing: .buffered, defer: false
+        )
+        panel.title = "MyCat 设置"
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.isMovableByWindowBackground = true
+        super.init(window: panel)
+
+        sizeControl.target = self
+        sizeControl.action = #selector(changeSize)
+        sizeControl.setAccessibilityLabel("小屋大小")
+        for (button, action) in [
+            (followControl, #selector(changeFollow)),
+            (quietControl, #selector(changeQuiet)),
+            (passControl, #selector(changePassThrough))
+        ] {
+            button.target = self
+            button.action = action
+        }
+
+        let heading = NSTextField(labelWithString: "暮色小屋")
+        heading.font = .systemFont(ofSize: 24, weight: .semibold)
+        let guide = hint("点屏幕换频道，点键盘推进。抽屉、枕头和花盆连点三下有彩蛋。三秒内点四下窗玻璃，可以看到窗外的小秘密。")
+
+        let labels = NSTextField(labelWithString: "小屋大小")
+        let sizeRow = NSStackView(views: [labels, sizeControl])
+        sizeRow.spacing = 16
+        sizeRow.alignment = .centerY
+
+        let stack = NSStackView(views: [
+            heading,
+            guide,
+            sizeRow,
+            option(followControl, detail: "人物和屏幕用本机的键鼠活动计数回应你的操作。"),
+            option(quietControl, detail: "暂停自发动作和键鼠跟随，保留手动互动。"),
+            option(passControl, detail: "让点击落在小屋下方，用菜单栏恢复互动。")
+        ])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 13
+        stack.setCustomSpacing(7, after: heading)
+        stack.setCustomSpacing(17, after: guide)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let container = NSView()
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 22),
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -16)
+        ])
+        panel.contentView = container
+        panel.center()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("PreferencesController is created programmatically")
+    }
+
+    func sync(quiet: Bool, followsInput: Bool, passesMouse: Bool, size: RoomScale) {
+        quietControl.state = quiet ? .on : .off
+        followControl.state = followsInput ? .on : .off
+        passControl.state = passesMouse ? .on : .off
+        sizeControl.selectedSegment = size.rawValue - 1
+    }
+
+    private func option(_ button: NSButton, detail: String) -> NSStackView {
+        let stack = NSStackView(views: [button, hint(detail)])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 2
+        return stack
+    }
+
+    private func hint(_ text: String) -> NSTextField {
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.font = .systemFont(ofSize: 12)
+        label.textColor = .secondaryLabelColor
+        label.preferredMaxLayoutWidth = 376
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return label
+    }
+
+    @objc private func changeSize() {
+        if let scale = RoomScale(rawValue: sizeControl.selectedSegment + 1) { onChange?(.scale(scale)) }
+    }
+
+    @objc private func changeFollow() { onChange?(.follow(followControl.state == .on)) }
+    @objc private func changeQuiet() { onChange?(.quiet(quietControl.state == .on)) }
+    @objc private func changePassThrough() { onChange?(.passThrough(passControl.state == .on)) }
+}

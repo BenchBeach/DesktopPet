@@ -1,0 +1,578 @@
+import CoreGraphics
+
+struct CatPlacement: Equatable {
+    let paws: CGPoint
+    var scale: CGFloat = 1
+    var facingLeft = false
+    var stretch = CGSize(width: 1, height: 1)
+    var tilt: CGFloat = 0
+
+    static let cushion = CatPlacement(paws: CGPoint(x: 51, y: 91.5))
+    static let compact = CatPlacement(paws: CGPoint(x: 24, y: 43))
+
+    var frame: CGRect {
+        CGRect(x: paws.x - 24 * scale * stretch.width, y: paws.y - 43 * scale * stretch.height,
+               width: 48 * scale * stretch.width, height: 48 * scale * stretch.height)
+    }
+}
+
+struct YarnBall: Equatable {
+    static let restingX: CGFloat = 170.5
+    var x: CGFloat = YarnBall.restingX
+    var turn = 0
+}
+
+struct CatRoutineFrame {
+    let pose: CatPose
+    var placement: CatPlacement = .cushion
+    var ball = YarnBall()
+    var inAir = false
+    var sleepEffect: SleepEffect?
+    var keyboardPass: CatKeyboardPass?
+    var plush: PlushToy?
+
+    var canInterrupt: Bool { !inAir && plush?.held != true }
+}
+
+struct CatKeyboardPass {
+    let keyLight: Int
+    let pawDown: Bool
+}
+
+struct CatRoutine {
+    private enum Spot: Equatable {
+        case cushion, leftPillow, windowCorner, deskEdge, deskFar
+        case floor(CGFloat)
+
+        static let floorEntry = Spot.floor(58)
+        static let byShoes = Spot.floor(110)
+
+        var paws: CGPoint {
+            switch self {
+            case .cushion: CatPlacement.cushion.paws
+            case .leftPillow: CGPoint(x: 38, y: CatPlacement.cushion.paws.y)
+            case .windowCorner: CGPoint(x: 67, y: 91.5)
+            case .deskEdge: CGPoint(x: 125, y: 77)
+            case .deskFar: CGPoint(x: 155.5, y: 77)
+            case .floor(let x): CGPoint(x: x, y: PlushToy.floorY)
+            }
+        }
+
+        var atDesk: Bool { self == .deskEdge || self == .deskFar }
+        var onFloor: Bool {
+            if case .floor = self { return true }
+            return false
+        }
+        var scale: CGFloat { onFloor ? PlushChase.scale : (atDesk ? 0.84 : 1) }
+    }
+
+    private enum Habit {
+        case nap, stretch, wash, knead, look, explore, play, returnToCushion, visitKeyboard
+        case rubLeg, playPlush
+    }
+
+    private enum Motion {
+        case nap(Milliseconds, bubble: Bool)
+        case rouse, stretch, wash, knead, look, walk, jump, play, crossKeyboard
+        case rub, pursue(PlushChase)
+    }
+
+    private enum Invitation: Equatable {
+        case yarn, plush, pillow(PillowSide)
+    }
+
+    private struct Beat {
+        let motion: Motion
+        let from: Spot
+        let to: Spot
+        let facingLeft: Bool
+
+        var duration: Milliseconds {
+            switch motion {
+            case .nap(let duration, _): duration
+            case .rouse: 470
+            case .stretch: 1_600
+            case .wash: 3_080
+            case .knead: 3_520
+            case .look: 3_900
+            case .walk:
+                from.onFloor ? max(430, Milliseconds(abs(from.paws.x - to.paws.x) * 22)) : (from.atDesk ? 1_150 : 860)
+            case .jump: 1_020
+            case .play: 4_200
+            case .crossKeyboard: 1_550
+            case .rub: 2_220
+            case .pursue: PlushChase.duration
+            }
+        }
+
+        var moving: Bool {
+            switch motion {
+            case .walk, .jump, .crossKeyboard, .rub, .pursue: true
+            default: false
+            }
+        }
+
+        var placement: CatPlacement {
+            let left: Bool
+            switch motion {
+            case .walk, .crossKeyboard: left = to.paws.x < from.paws.x
+            case .jump: left = to.onFloor && to.paws.x < from.paws.x
+            case .play, .rub: left = false
+            case .pursue(let chase): left = chase.facingLeft
+            default: left = facingLeft
+            }
+            return CatPlacement(paws: to.paws, scale: to.scale, facingLeft: left)
+        }
+    }
+
+    private let firstContact: Milliseconds = 640
+    private let secondContact: Milliseconds = 2_420
+    private let rollDuration: Milliseconds = 760
+    private static let washFrames = [2, 0, 0, 1, 1, 2, 0, 1, 1, 2, 0, 1, 2, 2]
+    private static let kneadFrames = [1, 0, 0, 1, 2, 2, 1, 0, 1, 2, 2, 1, 0, 1, 2, 1]
+
+    private let chooseIndex: (Int) -> Int
+    private var spot = Spot.cushion
+    private var facingLeft = false
+    private var beats: [Beat] = []
+    private var currentHabit: Habit?
+    private var startedAt: Milliseconds = 0
+    private var recent: [Habit] = []
+    private var lastNapSpot: Spot?
+
+    private var restUntil: Milliseconds = 0
+    private var pausedAt: Milliseconds?
+    private var invitation: Invitation?
+    private var manualPlay = false
+    private var toyX = PlushToy.homeX
+    private var toss: PlushToss?
+    private var rubbedLeg = false
+    private var playedWithPlush = false
+    var invitedToPlay: Bool { invitation != nil || manualPlay }
+
+    init(chooseIndex: @escaping (Int) -> Int = { Int.random(in: 0..<$0) }) {
+        self.chooseIndex = chooseIndex
+    }
+
+    mutating func reset(at now: Milliseconds) {
+        spot = .cushion
+        facingLeft = false
+        beats = []
+        currentHabit = nil
+        recent = []
+        lastNapSpot = nil
+        pausedAt = nil
+        restUntil = now + 4_300
+        invitation = nil
+        manualPlay = false
+        toyX = PlushToy.homeX
+        toss = nil
+        rubbedLeg = false
+        playedWithPlush = false
+    }
+
+    mutating func inviteToPlay() {
+        if currentHabit == .play {
+            manualPlay = true
+        } else {
+            invitation = .yarn
+        }
+    }
+
+    mutating func inviteToPlush(at now: Milliseconds) {
+        if currentHabit == .playPlush {
+            manualPlay = true
+            return
+        }
+        guard invitation != .plush else { return }
+        let start = pausedAt ?? now
+        let visibleX = toss?.frame(at: start).center.x ?? toyX
+        let target: CGFloat = visibleX > 118 ? 88 : PlushToy.homeX
+        toss = PlushToss(origin: visibleX, destination: target, start: start)
+        toyX = target
+        invitation = .plush
+    }
+
+    mutating func inviteToPillow(_ side: PillowSide) {
+        invitation = .pillow(side)
+    }
+
+    mutating func visitKeyboard(at now: Milliseconds, daylight: WindowPhase) -> Bool {
+        guard beats.isEmpty, invitation == nil else { return false }
+        start(.visitKeyboard, at: now, daylight: daylight)
+        return true
+    }
+
+    func frame(at now: Milliseconds) -> CatRoutineFrame {
+        let time = pausedAt ?? now
+        var elapsed = max(0, time - startedAt)
+        for beat in beats {
+            if elapsed < beat.duration { return placingPlush(in: sample(beat, at: elapsed), at: time) }
+            elapsed -= beat.duration
+        }
+        let placement = beats.last?.placement ?? CatPlacement(paws: spot.paws, scale: spot.scale, facingLeft: facingLeft)
+        return placingPlush(in: CatRoutineFrame(pose: .sit, placement: placement), at: time)
+    }
+
+    mutating func advance(at now: Milliseconds, paused: Bool, daylight: WindowPhase = .dusk)
+    -> (frame: CatRoutineFrame, deadline: Milliseconds?) {
+        if paused {
+            if pausedAt == nil { pausedAt = now }
+            return (frame(at: now), nil)
+        }
+        if let pausedAt {
+            let pauseDuration = max(0, now - pausedAt)
+            startedAt += pauseDuration
+            restUntil += pauseDuration
+            toss?.start += pauseDuration
+            self.pausedAt = nil
+        }
+        if let toss, now >= toss.end { self.toss = nil }
+
+        while let beat = beats.first, now >= startedAt + beat.duration {
+            if case .pursue(let chase) = beat.motion {
+                toyX = chase.finalToy
+                playedWithPlush = true
+            }
+            startedAt += beat.duration
+            spot = beat.to
+            facingLeft = beat.placement.facingLeft
+            beats.removeFirst()
+            if beats.isEmpty {
+                currentHabit = nil
+                manualPlay = false
+                let rest: [Milliseconds] = daylight == .night ? [8_000, 12_000, 15_000] : [5_600, 8_000, 11_000]
+                restUntil = now + rest[chooseIndex(rest.count)]
+            }
+        }
+
+        if let invitation, beats.first?.moving != true {
+            let waking: Bool
+            if case .nap = beats.first?.motion { waking = true } else { waking = false }
+            switch invitation {
+            case .yarn:
+                start(.play, at: now, daylight: daylight, onRequest: true, waking: waking)
+            case .plush:
+                start(.playPlush, at: now, daylight: daylight, onRequest: true, waking: waking)
+            case .pillow(let side):
+                start(.knead, at: now, daylight: daylight, onRequest: true, waking: waking, pillow: side)
+            }
+        } else if beats.isEmpty && now >= restUntil {
+            start(chooseHabit(daylight: daylight), at: now, daylight: daylight)
+        }
+
+        let tossDeadline = toss.map { min($0.end, now + 35) } ?? .max
+        guard let beat = beats.first else { return (frame(at: now), min(restUntil, tossDeadline)) }
+        let elapsed = now - startedAt
+        let next = startedAt + nextSample(for: beat, after: elapsed)
+        return (placingPlush(in: sample(beat, at: elapsed), at: now), min(next, tossDeadline))
+    }
+
+    private func placingPlush(in frame: CatRoutineFrame, at now: Milliseconds) -> CatRoutineFrame {
+        var frame = frame
+        if frame.plush == nil { frame.plush = toss?.frame(at: now) ?? .resting(at: toyX) }
+        return frame
+    }
+
+    private func chooseHabit(daylight: WindowPhase) -> Habit {
+        if !spot.atDesk && !spot.onFloor && lastNapSpot == nil { return .nap }
+        if !rubbedLeg { return .rubLeg }
+        if spot.onFloor && !playedWithPlush { return .playPlush }
+        let weights: [(Habit, Int)]
+        if spot.onFloor {
+            weights = [(.returnToCushion, 7), (.playPlush, 5), (.explore, 4), (.rubLeg, 3), (.wash, 2)]
+        } else if spot.atDesk {
+            weights = [(.returnToCushion, 6), (.explore, 3), (.play, 4), (.wash, 3), (.stretch, 2), (.rubLeg, 2)]
+        } else {
+            weights = [(.nap, daylight == .night ? 7 : 3), (.knead, 4), (.wash, 4),
+                       (.look, daylight == .dusk ? 6 : 4), (.stretch, 4), (.explore, daylight == .night ? 3 : 6),
+                       (.rubLeg, 3)]
+        }
+        let eligible = weights.filter { !recent.contains($0.0) }
+        var ticket = chooseIndex(eligible.reduce(0) { $0 + $1.1 })
+        for (habit, weight) in eligible {
+            if ticket < weight { return habit }
+            ticket -= weight
+        }
+        return eligible[0].0
+    }
+
+    private mutating func start(
+        _ habit: Habit, at now: Milliseconds, daylight: WindowPhase, onRequest: Bool = false,
+        waking: Bool = false, pillow: PillowSide? = nil
+    ) {
+        var plan: [Beat] = []
+        func append(_ motion: Motion, to destination: Spot? = nil) {
+            let from = plan.last?.to ?? spot
+            let left = plan.last?.placement.facingLeft ?? facingLeft
+            plan.append(Beat(motion: motion, from: from, to: destination ?? from, facingLeft: left))
+        }
+        func returnToCushion() {
+            let position = plan.last?.to ?? spot
+            if position == .deskFar { append(.walk, to: .deskEdge) }
+            if position.onFloor && position != .floorEntry { append(.walk, to: .floorEntry) }
+            if position.atDesk || position.onFloor { append(.jump, to: .cushion) }
+        }
+        func reachFloor() {
+            if (plan.last?.to ?? spot).atDesk { returnToCushion() }
+            if !(plan.last?.to ?? spot).onFloor { append(.jump, to: .floorEntry) }
+        }
+
+        switch habit {
+        case .nap:
+            let target = lastNapSpot.map { $0 == .cushion ? Spot.windowCorner : .cushion } ?? spot
+            if spot != target { append(.walk, to: target) }
+            let firstNap = lastNapSpot == nil
+            let bubble = firstNap || chooseIndex(2) == 0
+            let duration: Milliseconds = firstNap ? 10_400 : (daylight == .night ? 13_000 : 10_400)
+            append(.nap(duration, bubble: bubble))
+            append(.rouse)
+            lastNapSpot = target
+        case .stretch: append(.stretch)
+        case .wash: append(.wash)
+        case .knead:
+            if let pillow {
+                if waking { append(.rouse) }
+                returnToCushion()
+                let destination: Spot = pillow == .left ? .leftPillow : .windowCorner
+                if (plan.last?.to ?? spot) != destination { append(.walk, to: destination) }
+            }
+            append(.knead)
+        case .look:
+            if spot == .cushion { append(.walk, to: .windowCorner) }
+            append(.look)
+        case .explore:
+            if spot.onFloor { append(.walk, to: .floor(spot.paws.x < 105 ? 135 : 73)) }
+            else if spot.atDesk { append(.walk, to: spot == .deskEdge ? .deskFar : .deskEdge) }
+            else { append(.jump, to: .deskEdge) }
+        case .play:
+            if waking { append(.rouse) }
+            if spot.onFloor { returnToCushion() }
+            if !spot.atDesk { append(.jump, to: .deskEdge) }
+            if spot != .deskFar { append(.walk, to: .deskFar) }
+            append(.play)
+        case .returnToCushion:
+            returnToCushion()
+        case .visitKeyboard:
+            if spot.onFloor { returnToCushion() }
+            if !spot.atDesk { append(.jump, to: .deskEdge) }
+            append(.crossKeyboard, to: spot == .deskFar ? .deskEdge : .deskFar)
+        case .rubLeg:
+            reachFloor()
+            if (plan.last?.to ?? spot) != .byShoes { append(.walk, to: .byShoes) }
+            append(.rub)
+            rubbedLeg = true
+        case .playPlush:
+            if waking { append(.rouse) }
+            reachFloor()
+            let chase = PlushChase(origin: toyX)
+            let approach = Spot.floor(chase.startPaws)
+            if (plan.last?.to ?? spot) != approach { append(.walk, to: approach) }
+            append(.pursue(chase), to: .floor(chase.finalPaws))
+        }
+
+        beats = plan
+        currentHabit = habit
+        recent = Array((recent + [habit]).suffix(2))
+        startedAt = now
+        invitation = nil
+        manualPlay = onRequest
+    }
+
+    private func sample(_ beat: Beat, at elapsed: Milliseconds) -> CatRoutineFrame {
+        switch beat.motion {
+        case .nap(_, let bubble):
+            return CatSleep.frame(at: elapsed, placement: beat.placement, showsBubble: bubble)
+        case .rouse:
+            return CatRoutineFrame(pose: elapsed < 160 ? .between(.stir) : .wake, placement: beat.placement)
+        case .stretch:
+            let pose: CatPose
+            switch elapsed {
+            case ..<170: pose = .between(.release)
+            case ..<960: pose = .stretch
+            case ..<1_160: pose = .between(.release)
+            default: pose = .rise
+            }
+            var placement = beat.placement
+            let reach = smooth(unit(elapsed, length: 240)) * (1 - smooth(unit(elapsed - 900, length: 350)))
+            placement.stretch = CGSize(width: 1 + 0.047 * reach, height: 1 - 0.025 * reach)
+            return CatRoutineFrame(pose: pose, placement: placement)
+        case .wash:
+            return CatRoutineFrame(pose: .wash(Self.washFrames[Int(elapsed / 220)]), placement: beat.placement)
+        case .knead:
+            return CatRoutineFrame(pose: .knead(Self.kneadFrames[Int(elapsed / 220)]), placement: beat.placement)
+        case .look:
+            let pose = elapsed < 380 || elapsed >= 3_620 ? 0 : (elapsed < 960 || elapsed >= 3_140 ? 1 : 2)
+            return CatRoutineFrame(pose: .gaze(pose), placement: beat.placement)
+        case .jump:
+            return jump(beat, elapsed: elapsed)
+        case .walk:
+            return walk(beat, elapsed: elapsed)
+        case .play:
+            return play(elapsed: elapsed)
+        case .crossKeyboard:
+            var frame = walk(beat, elapsed: elapsed)
+            let leftward = beat.from == .deskFar
+            let contact = elapsed - (leftward ? 650 : 200)
+            let stepping = (0..<620).contains(contact) && contact % 170 < 115
+            let step = stepping ? Int(contact / 170) % 3 : 0
+            let light = stepping ? (leftward ? 3 - step : 1 + step) : 0
+            frame.keyboardPass = CatKeyboardPass(keyLight: light, pawDown: contact >= 0)
+            return frame
+        case .rub:
+            let phase = unit(elapsed, length: beat.duration)
+            let lean = smooth(unit(elapsed - 200, length: 440)) * (1 - smooth(unit(elapsed - 1_440, length: 730)))
+            let cheek = sin(phase * .pi) * 0.035
+            let tile = elapsed < 410 ? 0 : (elapsed < 1_450 ? 1 : (elapsed < 2_020 ? 2 : 0))
+            let turn = smooth(unit(elapsed, length: 230))
+            let width = beat.facingLeft ? 1 - 0.20 * sin(.pi * turn) : 1
+            let placement = CatPlacement(paws: CGPoint(x: beat.to.paws.x + 4.5 * lean, y: PlushToy.floorY),
+                                         scale: beat.to.scale, facingLeft: beat.facingLeft && turn < 0.5,
+                                         stretch: CGSize(width: width, height: 1 + cheek), tilt: 0.035 * lean)
+            return CatRoutineFrame(pose: .rub(tile), placement: placement)
+        case .pursue(let chase):
+            return chase.frame(at: elapsed)
+        }
+    }
+
+    private func jump(_ beat: Beat, elapsed: Milliseconds) -> CatRoutineFrame {
+        let origin = beat.from.paws
+        let destination = beat.to.paws
+        let reverse = destination.x < origin.x
+        let toOrFromFloor = beat.from.onFloor || beat.to.onFloor
+        let launch: Milliseconds = 220
+        let landing: Milliseconds = 755
+        let progress = unit(elapsed - launch, length: landing - launch)
+        let skid = unit(elapsed - landing, length: 170)
+        let flying = elapsed >= launch && elapsed < landing
+        let pose: CatPose
+        switch elapsed {
+        case ..<100: pose = .between(.gather)
+        case ..<launch: pose = .crouch
+        case ..<(launch + 100): pose = .between(.takeOff)
+        case ..<(landing - 115): pose = .leap
+        case ..<landing: pose = .between(.prepareLanding)
+        case ..<(landing + 120): pose = .land
+        default: pose = .between(.settle)
+        }
+        let direction: CGFloat = reverse ? -1 : 1
+        let skidDistance = min(1.8, abs(destination.x - origin.x) / 3)
+        let travel = lerp(origin.x, destination.x - direction * skidDistance, progress)
+            + direction * skidDistance * (1 - pow(1 - skid, 2))
+        let y = lerp(origin.y, destination.y, progress) - (toOrFromFloor ? 36 : 99) * progress * (1 - progress)
+        let coil = elapsed < launch ? smooth(unit(elapsed, length: 165)) : 0
+        let recoil = elapsed >= landing ? sin(.pi * unit(elapsed - landing, length: 205)) : 0
+        let speed = flying ? sin(.pi * progress) : 0
+        let tilt = flying ? 0.19 * sin(2 * .pi * (0.68 * progress + 0.04)) * sin(.pi * progress) : 0
+        let turn = reverse && !beat.placement.facingLeft ? smooth(unit(elapsed - 888, length: 132)) : 0
+        let preparationTurn = beat.facingLeft != reverse ? unit(elapsed, length: 190) : 1
+        let left = preparationTurn < 0.5 ? beat.facingLeft : (reverse && turn < 0.5)
+        return CatRoutineFrame(
+            pose: pose,
+            placement: CatPlacement(
+                paws: CGPoint(x: travel, y: y),
+                scale: lerp(beat.from.scale, beat.to.scale, progress),
+                facingLeft: left,
+                stretch: CGSize(width: 1 + 0.04 * coil + 0.075 * speed + 0.075 * recoil
+                                - 0.2 * sin(.pi * turn) - 0.12 * sin(.pi * preparationTurn),
+                                height: 1 - 0.09 * coil + 0.035 * speed - 0.09 * recoil),
+                tilt: tilt
+            ),
+            inAir: flying
+        )
+    }
+
+    private func walk(_ beat: Beat, elapsed: Milliseconds) -> CatRoutineFrame {
+        let origin = beat.from.paws
+        let destination = beat.to.paws
+        let reverse = destination.x < origin.x
+        let turns = reverse != beat.facingLeft
+        let turnTime: Milliseconds = turns ? 180 : 0
+        let time = max(0, elapsed - turnTime)
+        let progress = unit(time, length: beat.duration - turnTime)
+        let travel = 0.62 * progress + 0.38 * smooth(progress)
+        let gait = Int(time / 117) % 4
+        let turn = unit(elapsed, length: max(1, turnTime))
+        let pose: CatPose = elapsed < turnTime ? .step(1) : .step(gait)
+        return CatRoutineFrame(
+            pose: pose,
+            placement: CatPlacement(
+                paws: CGPoint(x: lerp(origin.x, destination.x, travel), y: origin.y),
+                scale: beat.to.scale,
+                facingLeft: turn >= 0.5 ? reverse : beat.facingLeft,
+                stretch: CGSize(width: turns ? 1 - 0.16 * sin(.pi * turn) : 1,
+                                height: 1 + 0.021 * sin(4 * .pi * CGFloat(time % 468) / 468))
+            )
+        )
+    }
+
+    private func play(elapsed: Milliseconds) -> CatRoutineFrame {
+        let rightDesk = Spot.deskFar.paws
+        let push = 1 - pow(1 - unit(elapsed - firstContact, length: rollDuration), 3)
+        let pull = 1 - pow(1 - unit(elapsed - secondContact, length: rollDuration), 3)
+        let offset = (push - pull) * 4.5
+        let forward = smooth(unit(elapsed - 1_080, length: 430))
+        let back = smooth(unit(elapsed - 2_900, length: 590))
+        let contact = elapsed < 1_550 ? firstContact : secondContact
+        let age = elapsed - contact
+        let pose: CatPose
+        switch age {
+        case -65..<130: pose = .bat
+        case -250..<(-65), 130..<310: pose = .between(.reach)
+        default: pose = .step(1)
+        }
+        let paw = smooth(unit(age + 220, length: 230)) * (1 - smooth(unit(age - 60, length: 250)))
+        return CatRoutineFrame(
+            pose: pose,
+            placement: CatPlacement(paws: CGPoint(x: rightDesk.x + 3.1 * (forward - back) + 0.8 * paw, y: rightDesk.y),
+                                    scale: 0.84, stretch: CGSize(width: 1 + 0.025 * paw, height: 1 - 0.015 * paw)),
+            ball: YarnBall(x: YarnBall.restingX + offset, turn: Int((offset * 1.65).rounded()) % 4)
+        )
+    }
+
+    private func nextSample(for beat: Beat, after elapsed: Milliseconds) -> Milliseconds {
+        switch beat.motion {
+        case .nap(_, let bubble):
+            return CatSleep.nextSample(after: elapsed, before: beat.duration, showsBubble: bubble)
+        case .rouse:
+            return elapsed < 160 ? 160 : beat.duration
+        case .stretch:
+            if (280..<900).contains(elapsed) { return 900 }
+            return min(beat.duration, elapsed + 40)
+        case .wash, .knead:
+            return min(beat.duration, (elapsed / 220 + 1) * 220)
+        case .look:
+            return ([380, 960, 3_140, 3_620] as [Milliseconds]).first { $0 > elapsed } ?? beat.duration
+        case .walk, .crossKeyboard: return min(beat.duration, elapsed + 35)
+        case .rub, .pursue: return min(beat.duration, elapsed + 34)
+        case .jump:
+            let beats: [Milliseconds] = [100, 220, 320, 640, 755, 875]
+            return min(beats.first { $0 > elapsed } ?? beat.duration, elapsed + 30)
+        case .play: return nextPlaySample(elapsed, until: beat.duration)
+        }
+    }
+
+    private func nextPlaySample(_ elapsed: Milliseconds, until end: Milliseconds) -> Milliseconds {
+        var next = end
+        let changes: [Milliseconds] = [firstContact, secondContact].flatMap { contact -> [Milliseconds] in
+            [contact - 250, contact - 65, contact, contact + 130, contact + 310, contact + rollDuration]
+        } + [1_080, 1_510, 2_900, 3_490]
+        for change in changes where change > elapsed { next = min(next, change) }
+        if (firstContact - 250..<1_510).contains(elapsed) || (secondContact - 250..<3_490).contains(elapsed) {
+            next = min(next, elapsed + 36)
+        }
+        return next
+    }
+
+    private func lerp(_ a: CGFloat, _ b: CGFloat, _ progress: CGFloat) -> CGFloat {
+        a + (b - a) * progress
+    }
+
+    private func unit(_ elapsed: Milliseconds, length: Milliseconds) -> CGFloat {
+        min(1, max(0, CGFloat(elapsed) / CGFloat(length)))
+    }
+
+    private func smooth(_ progress: CGFloat) -> CGFloat {
+        progress * progress * (3 - 2 * progress)
+    }
+}
