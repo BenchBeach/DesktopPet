@@ -8,12 +8,13 @@ struct CatPlacement: Equatable {
     var tilt: CGFloat = 0
 
     static let cushion = CatPlacement(paws: CGPoint(x: 51, y: 91.5))
-    static let compact = CatPlacement(paws: CGPoint(x: 24, y: 43))
 
     var frame: CGRect {
         CGRect(x: paws.x - 24 * scale * stretch.width, y: paws.y - 43 * scale * stretch.height,
                width: 48 * scale * stretch.width, height: 48 * scale * stretch.height)
     }
+
+    var hitBox: CGRect { frame.insetBy(dx: 5 * scale, dy: 6 * scale) }
 }
 
 struct YarnBall: Equatable {
@@ -42,7 +43,7 @@ struct CatKeyboardPass {
 struct CatRoutine {
     private enum Spot: Equatable {
         case cushion, leftPillow, windowCorner, deskEdge, deskFar
-        case floor(CGFloat)
+        case floor(CGFloat), compact(CGFloat)
 
         static let floorEntry = Spot.floor(58)
         static let byShoes = Spot.floor(110)
@@ -55,15 +56,21 @@ struct CatRoutine {
             case .deskEdge: CGPoint(x: 125, y: 77)
             case .deskFar: CGPoint(x: 155.5, y: 77)
             case .floor(let x): CGPoint(x: x, y: PlushToy.floorY)
+            case .compact(let x): CGPoint(x: x, y: CompactLayout.floorY)
             }
         }
 
         var atDesk: Bool { self == .deskEdge || self == .deskFar }
         var onFloor: Bool {
-            if case .floor = self { return true }
-            return false
+            switch self {
+            case .floor, .compact: true
+            default: false
+            }
         }
-        var scale: CGFloat { onFloor ? PlushChase.scale : (atDesk ? 0.84 : 1) }
+        var scale: CGFloat {
+            if case .compact = self { return CompactLayout.catScale }
+            return onFloor ? PlushChase.scale : (atDesk ? 0.84 : 1)
+        }
     }
 
     private enum Habit {
@@ -72,7 +79,7 @@ struct CatRoutine {
     }
 
     private enum Motion {
-        case nap(Milliseconds, bubble: Bool)
+        case nap(Milliseconds, bubble: Bool), watchPlush(Milliseconds, facingLeft: Bool)
         case rouse, stretch, wash, knead, look, walk, jump, play, crossKeyboard
         case rub, pursue(PlushChase)
     }
@@ -90,6 +97,7 @@ struct CatRoutine {
         var duration: Milliseconds {
             switch motion {
             case .nap(let duration, _): duration
+            case .watchPlush(let duration, _): duration
             case .rouse: 470
             case .stretch: 1_600
             case .wash: 3_080
@@ -118,6 +126,7 @@ struct CatRoutine {
             case .walk, .crossKeyboard: left = to.paws.x < from.paws.x
             case .jump: left = to.onFloor && to.paws.x < from.paws.x
             case .play, .rub: left = false
+            case .watchPlush(_, let target): left = target
             case .pursue(let chase): left = chase.facingLeft
             default: left = facingLeft
             }
@@ -132,6 +141,7 @@ struct CatRoutine {
     private static let kneadFrames = [1, 0, 0, 1, 2, 2, 1, 0, 1, 2, 2, 1, 0, 1, 2, 1]
 
     private let chooseIndex: (Int) -> Int
+    private var mode = SceneMode.room
     private var spot = Spot.cushion
     private var facingLeft = false
     private var beats: [Beat] = []
@@ -149,23 +159,28 @@ struct CatRoutine {
     private var rubbedLeg = false
     private var playedWithPlush = false
     var invitedToPlay: Bool { invitation != nil || manualPlay }
+    private var floorY: CGFloat { mode == .cat ? CompactLayout.floorY : PlushToy.floorY }
+    var restingPlush: PlushToy {
+        .resting(at: toyX, floorY: floorY, facingLeft: mode == .cat ? toyX >= CompactLayout.size.width / 2 : nil)
+    }
 
     init(chooseIndex: @escaping (Int) -> Int = { Int.random(in: 0..<$0) }) {
         self.chooseIndex = chooseIndex
     }
 
-    mutating func reset(at now: Milliseconds) {
-        spot = .cushion
+    mutating func reset(at now: Milliseconds, mode: SceneMode = .room) {
+        self.mode = mode
+        spot = mode == .cat ? .compact(CompactLayout.leftCatX) : .cushion
         facingLeft = false
         beats = []
         currentHabit = nil
         recent = []
         lastNapSpot = nil
         pausedAt = nil
-        restUntil = now + 4_300
+        restUntil = now + (mode == .cat ? 1_800 : 4_300)
         invitation = nil
         manualPlay = false
-        toyX = PlushToy.homeX
+        toyX = mode == .cat ? CompactLayout.rightToyX : PlushToy.homeX
         toss = nil
         rubbedLeg = false
         playedWithPlush = false
@@ -187,8 +202,8 @@ struct CatRoutine {
         guard invitation != .plush else { return }
         let start = pausedAt ?? now
         let visibleX = toss?.frame(at: start).center.x ?? toyX
-        let target: CGFloat = visibleX > 118 ? 88 : PlushToy.homeX
-        toss = PlushToss(origin: visibleX, destination: target, start: start)
+        let target = mode == .cat ? CompactLayout.otherToyPosition(from: visibleX) : (visibleX > 118 ? 88 : PlushToy.homeX)
+        toss = PlushToss(origin: visibleX, destination: target, start: start, floorY: floorY)
         toyX = target
         invitation = .plush
     }
@@ -270,23 +285,30 @@ struct CatRoutine {
 
     private func placingPlush(in frame: CatRoutineFrame, at now: Milliseconds) -> CatRoutineFrame {
         var frame = frame
-        if frame.plush == nil { frame.plush = toss?.frame(at: now) ?? .resting(at: toyX) }
+        if frame.plush == nil { frame.plush = toss?.frame(at: now) ?? restingPlush }
         return frame
     }
 
     private func chooseHabit(daylight: WindowPhase) -> Habit {
-        if !spot.atDesk && !spot.onFloor && lastNapSpot == nil { return .nap }
-        if !rubbedLeg { return .rubLeg }
-        if spot.onFloor && !playedWithPlush { return .playPlush }
         let weights: [(Habit, Int)]
-        if spot.onFloor {
-            weights = [(.returnToCushion, 7), (.playPlush, 5), (.explore, 4), (.rubLeg, 3), (.wash, 2)]
-        } else if spot.atDesk {
-            weights = [(.returnToCushion, 6), (.explore, 3), (.play, 4), (.wash, 3), (.stretch, 2), (.rubLeg, 2)]
+        if mode == .cat {
+            if recent.isEmpty { return .stretch }
+            if lastNapSpot == nil { return .nap }
+            if !playedWithPlush { return .playPlush }
+            weights = [(.nap, 4), (.wash, 5), (.stretch, 3), (.explore, 5), (.playPlush, 5)]
         } else {
-            weights = [(.nap, daylight == .night ? 7 : 3), (.knead, 4), (.wash, 4),
-                       (.look, daylight == .dusk ? 6 : 4), (.stretch, 4), (.explore, daylight == .night ? 3 : 6),
-                       (.rubLeg, 3)]
+            if !spot.atDesk && !spot.onFloor && lastNapSpot == nil { return .nap }
+            if !rubbedLeg { return .rubLeg }
+            if spot.onFloor && !playedWithPlush { return .playPlush }
+            if spot.onFloor {
+                weights = [(.returnToCushion, 7), (.playPlush, 5), (.explore, 4), (.rubLeg, 3), (.wash, 2)]
+            } else if spot.atDesk {
+                weights = [(.returnToCushion, 6), (.explore, 3), (.play, 4), (.wash, 3), (.stretch, 2), (.rubLeg, 2)]
+            } else {
+                weights = [(.nap, daylight == .night ? 7 : 3), (.knead, 4), (.wash, 4),
+                           (.look, daylight == .dusk ? 6 : 4), (.stretch, 4), (.explore, daylight == .night ? 3 : 6),
+                           (.rubLeg, 3)]
+            }
         }
         let eligible = weights.filter { !recent.contains($0.0) }
         var ticket = chooseIndex(eligible.reduce(0) { $0 + $1.1 })
@@ -320,13 +342,19 @@ struct CatRoutine {
 
         switch habit {
         case .nap:
-            let target = lastNapSpot.map { $0 == .cushion ? Spot.windowCorner : .cushion } ?? spot
+            let target: Spot
+            if mode == .cat {
+                target = .compact(restingPlush.facingLeft ? CompactLayout.leftCatX : CompactLayout.rightCatX)
+            } else {
+                target = lastNapSpot.map { $0 == .cushion ? Spot.windowCorner : .cushion } ?? spot
+            }
             if spot != target { append(.walk, to: target) }
             let firstNap = lastNapSpot == nil
             let bubble = firstNap || chooseIndex(2) == 0
             let duration: Milliseconds = firstNap ? 10_400 : (daylight == .night ? 13_000 : 10_400)
             append(.nap(duration, bubble: bubble))
             append(.rouse)
+            if mode == .cat { append(.stretch) }
             lastNapSpot = target
         case .stretch: append(.stretch)
         case .wash: append(.wash)
@@ -342,7 +370,10 @@ struct CatRoutine {
             if spot == .cushion { append(.walk, to: .windowCorner) }
             append(.look)
         case .explore:
-            if spot.onFloor { append(.walk, to: .floor(spot.paws.x < 105 ? 135 : 73)) }
+            if mode == .cat {
+                let target = spot.paws.x < CompactLayout.size.width / 2 ? CompactLayout.rightCatX : CompactLayout.leftCatX
+                append(.walk, to: .compact(target))
+            } else if spot.onFloor { append(.walk, to: .floor(spot.paws.x < 105 ? 135 : 73)) }
             else if spot.atDesk { append(.walk, to: spot == .deskEdge ? .deskFar : .deskEdge) }
             else { append(.jump, to: .deskEdge) }
         case .play:
@@ -364,11 +395,22 @@ struct CatRoutine {
             rubbedLeg = true
         case .playPlush:
             if waking { append(.rouse) }
-            reachFloor()
-            let chase = PlushChase(origin: toyX)
-            let approach = Spot.floor(chase.startPaws)
+            if mode == .room { reachFloor() }
+            let compact = mode == .cat
+            let chase = compact
+                ? PlushChase(origin: toyX, destination: CompactLayout.otherToyPosition(from: toyX),
+                             floorY: floorY, catScale: CompactLayout.catScale)
+                : PlushChase(origin: toyX)
+            let approach = compact ? Spot.compact(chase.startPaws) : Spot.floor(chase.startPaws)
             if (plan.last?.to ?? spot) != approach { append(.walk, to: approach) }
-            append(.pursue(chase), to: .floor(chase.finalPaws))
+            if compact {
+                let turns = (plan.last?.placement.facingLeft ?? facingLeft) != chase.facingLeft
+                let tossRemaining = (toss?.end ?? now) - now - plan.reduce(0) { $0 + $1.duration }
+                let wait = max(turns ? 180 : 0, tossRemaining)
+                if wait > 0 { append(.watchPlush(wait, facingLeft: chase.facingLeft)) }
+            }
+            let finish = compact ? Spot.compact(chase.finalPaws) : Spot.floor(chase.finalPaws)
+            append(.pursue(chase), to: finish)
         }
 
         beats = plan
@@ -383,6 +425,14 @@ struct CatRoutine {
         switch beat.motion {
         case .nap(_, let bubble):
             return CatSleep.frame(at: elapsed, placement: beat.placement, showsBubble: bubble)
+        case .watchPlush(_, let facingLeft):
+            var placement = beat.placement
+            if facingLeft != beat.facingLeft {
+                let turn = unit(elapsed, length: 180)
+                placement.facingLeft = turn < 0.5 ? beat.facingLeft : facingLeft
+                placement.stretch.width = 1 - 0.16 * sin(.pi * turn)
+            }
+            return CatRoutineFrame(pose: .gaze(0), placement: placement)
         case .rouse:
             return CatRoutineFrame(pose: elapsed < 160 ? .between(.stir) : .wake, placement: beat.placement)
         case .stretch:
@@ -534,6 +584,8 @@ struct CatRoutine {
         switch beat.motion {
         case .nap(_, let bubble):
             return CatSleep.nextSample(after: elapsed, before: beat.duration, showsBubble: bubble)
+        case .watchPlush(_, let facingLeft):
+            return facingLeft != beat.facingLeft && elapsed < 180 ? min(beat.duration, elapsed + 35) : beat.duration
         case .rouse:
             return elapsed < 160 ? 160 : beat.duration
         case .stretch:

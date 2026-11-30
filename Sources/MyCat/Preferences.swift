@@ -23,6 +23,8 @@ enum RoomScale: Int, CaseIterable {
 final class PreferencesController: NSWindowController {
     enum Change {
         case scale(RoomScale)
+        case windowScene(WindowScene)
+        case coat(CatCoat)
         case quiet(Bool)
         case follow(Bool)
         case passThrough(Bool)
@@ -32,13 +34,19 @@ final class PreferencesController: NSWindowController {
     private let sizeControl = NSSegmentedControl(
         labels: RoomScale.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil
     )
+    private let windowControl = NSSegmentedControl(
+        labels: WindowScene.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil
+    )
+    private let coatControl = NSSegmentedControl(
+        labels: CatCoat.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil
+    )
     private let followControl = NSButton(checkboxWithTitle: "跟随电脑键鼠", target: nil, action: nil)
     private let quietControl = NSButton(checkboxWithTitle: "安静模式", target: nil, action: nil)
     private let passControl = NSButton(checkboxWithTitle: "鼠标穿透", target: nil, action: nil)
 
     init() {
         let panel = NSPanel(
-            contentRect: CGRect(x: 0, y: 0, width: 424, height: 328),
+            contentRect: CGRect(x: 0, y: 0, width: 424, height: 394),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         panel.title = "MyCat 设置"
@@ -48,9 +56,6 @@ final class PreferencesController: NSWindowController {
         panel.isMovableByWindowBackground = true
         super.init(window: panel)
 
-        sizeControl.target = self
-        sizeControl.action = #selector(changeSize)
-        sizeControl.setAccessibilityLabel("小屋大小")
         for (button, action) in [
             (followControl, #selector(changeFollow)),
             (quietControl, #selector(changeQuiet)),
@@ -64,15 +69,12 @@ final class PreferencesController: NSWindowController {
         heading.font = .systemFont(ofSize: 24, weight: .semibold)
         let guide = hint("点屏幕换频道，点键盘推进。抽屉、枕头和花盆连点三下有彩蛋。三秒内点四下窗玻璃，可以看到窗外的小秘密。")
 
-        let labels = NSTextField(labelWithString: "小屋大小")
-        let sizeRow = NSStackView(views: [labels, sizeControl])
-        sizeRow.spacing = 16
-        sizeRow.alignment = .centerY
-
         let stack = NSStackView(views: [
             heading,
             guide,
-            sizeRow,
+            option("窗外景色", control: windowControl, action: #selector(changeWindowScene)),
+            option("猫咪外观", control: coatControl, action: #selector(changeCoat)),
+            option("小屋大小", control: sizeControl, action: #selector(changeSize)),
             option(followControl, detail: "人物和屏幕用本机的键鼠活动计数回应你的操作。"),
             option(quietControl, detail: "暂停自发动作和键鼠跟随，保留手动互动。"),
             option(passControl, detail: "让点击落在小屋下方，用菜单栏恢复互动。")
@@ -100,11 +102,23 @@ final class PreferencesController: NSWindowController {
         fatalError("PreferencesController is created programmatically")
     }
 
-    func sync(quiet: Bool, followsInput: Bool, passesMouse: Bool, size: RoomScale) {
+    func sync(quiet: Bool, followsInput: Bool, passesMouse: Bool, size: RoomScale, appearance: RoomAppearance) {
         quietControl.state = quiet ? .on : .off
         followControl.state = followsInput ? .on : .off
         passControl.state = passesMouse ? .on : .off
         sizeControl.selectedSegment = size.rawValue - 1
+        windowControl.selectedSegment = WindowScene.allCases.firstIndex(of: appearance.window) ?? 0
+        coatControl.selectedSegment = CatCoat.allCases.firstIndex(of: appearance.coat) ?? 0
+    }
+
+    private func option(_ title: String, control: NSSegmentedControl, action: Selector) -> NSStackView {
+        control.target = self
+        control.action = action
+        control.setAccessibilityLabel(title)
+        let row = NSStackView(views: [NSTextField(labelWithString: title), control])
+        row.spacing = 16
+        row.alignment = .centerY
+        return row
     }
 
     private func option(_ button: NSButton, detail: String) -> NSStackView {
@@ -126,6 +140,18 @@ final class PreferencesController: NSWindowController {
 
     @objc private func changeSize() {
         if let scale = RoomScale(rawValue: sizeControl.selectedSegment + 1) { onChange?(.scale(scale)) }
+    }
+
+    @objc private func changeWindowScene() {
+        let index = windowControl.selectedSegment
+        guard WindowScene.allCases.indices.contains(index) else { return }
+        onChange?(.windowScene(WindowScene.allCases[index]))
+    }
+
+    @objc private func changeCoat() {
+        let index = coatControl.selectedSegment
+        guard CatCoat.allCases.indices.contains(index) else { return }
+        onChange?(.coat(CatCoat.allCases[index]))
     }
 
     @objc private func changeFollow() { onChange?(.follow(followControl.state == .on)) }

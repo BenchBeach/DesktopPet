@@ -42,6 +42,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var activitySampler = ActivitySampler()
     private var followsInput: Bool
     private var roomScale: RoomScale
+    private var appearance: RoomAppearance
     private var preferences: PreferencesController?
     private var placement: Placement?
     private var requestedVisible = true
@@ -68,9 +69,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         state = SceneState(mode: mode, quiet: UserDefaults.standard.bool(forKey: "quiet"), screenKeepsakes: keepsakes)
         followsInput = followInputOnLaunch || UserDefaults.standard.bool(forKey: "followInput")
         roomScale = RoomScale(rawValue: UserDefaults.standard.integer(forKey: "roomScale")) ?? .standard
+        let appearance = RoomAppearance(
+            window: UserDefaults.standard.string(forKey: "windowScene").flatMap(WindowScene.init(rawValue:)) ?? .neighborhood,
+            coat: UserDefaults.standard.string(forKey: "catCoat").flatMap(CatCoat.init(rawValue:)) ?? .orange
+        )
+        self.appearance = appearance
         let rect = CGRect(origin: .zero, size: mode.canvas)
         panel = PetPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        scene = SceneView(frame: rect)
+        scene = SceneView(frame: rect, appearance: appearance)
         placement = Placement(saved: UserDefaults.standard.dictionary(forKey: "placement"))
         super.init()
     }
@@ -289,7 +295,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         passItem.state = panel.ignoresMouseEvents ? .on : .off
         visibilityItem.title = requestedVisible ? "隐藏" : "显示"
         feedItem.isEnabled = isPlayable
-        preferences?.sync(quiet: state.quiet, followsInput: followsInput, passesMouse: panel.ignoresMouseEvents, size: roomScale)
+        preferences?.sync(quiet: state.quiet, followsInput: followsInput, passesMouse: panel.ignoresMouseEvents,
+                          size: roomScale, appearance: appearance)
     }
 
     @objc private func showPreferences() {
@@ -314,6 +321,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             placeWindow()
             refresh()
             updateMenu()
+        case .windowScene(let value):
+            appearance.window = value
+            defaults.set(value.rawValue, forKey: "windowScene")
+            scene.applyAppearance(appearance)
+        case .coat(let value):
+            appearance.coat = value
+            defaults.set(value.rawValue, forKey: "catCoat")
+            scene.applyAppearance(appearance)
         case .quiet(let value): setQuiet(value)
         case .follow(let value): setInput(value)
         case .passThrough(let value): setPassThrough(value)

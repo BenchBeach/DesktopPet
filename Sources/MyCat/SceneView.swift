@@ -18,7 +18,6 @@ private func layerRect(_ rect: CGRect, height: CGFloat) -> CGRect {
 @MainActor
 private final class RoomLayers {
     let root = CALayer()
-    let catLife = Artwork.catLifeAtlas()
     private let atlas = Artwork.roomAtlas()
     private let people = Artwork.personAtlas()
     private let window: WindowLayers
@@ -47,7 +46,7 @@ private final class RoomLayers {
     private var previousScreenSky: ScreenSkyCue?
     private var previousProps: [RoomPropFrame] = []
 
-    init() {
+    init(windowScene: WindowScene) {
         let background = Artwork.roomBackground()
         let propLayers = PropLayers(room: background)
         props = propLayers
@@ -57,7 +56,7 @@ private final class RoomLayers {
         root.masksToBounds = true
         root.addSublayer(base)
 
-        window = WindowLayers(background: background)
+        window = WindowLayers(background: background, scene: windowScene)
         let sky = window.root
         sky.frame = layerRect(RoomLayout.glass, height: RoomLayout.size.height)
         root.addSublayer(sky)
@@ -112,9 +111,15 @@ private final class RoomLayers {
         place(cushionShadow, .cushionShadow, x: 34, y: 90.5)
     }
 
+    func setWindowScene(_ scene: WindowScene) {
+        window.setScene(scene)
+        previousScreenSky = nil
+    }
+
     func render(_ frame: RoomFrame) {
         window.render(light: frame.light, moving: frame.movingClouds)
-        place(signal, .signal(frame.signal), x: 41.5, y: 45, inSky: true)
+        let beacon = window.scene.signalPosition
+        place(signal, .signal(frame.signal), x: beacon.x, y: beacon.y, inSky: true)
         if previousShip != frame.saucer {
             fly(ship, flight: frame.saucer, heights: [16, 11, 17, 16, 9], drift: true)
             previousShip = frame.saucer
@@ -155,7 +160,9 @@ private final class RoomLayers {
         place(mouse, .mouse(frame.mousePressed), in: RoomLayout.mouse)
         placePerson(frame.person)
         place(ball, .yarn(frame.ball.turn), x: frame.ball.x - 4.5, y: 69)
-        let toy = frame.plush
+    }
+
+    func placePlushShadow(_ toy: PlushToy) {
         let lift = max(0, PlushToy.floorY - 3 - toy.center.y)
         if toy.held {
             plushShadow.isHidden = true
@@ -197,7 +204,7 @@ private final class RoomLayers {
             area = CGRect(x: 19, y: 20, width: 34, height: 22)
             screenSky.opacity = 0.82
         case .rooftop:
-            area = CGRect(x: 25, y: 53.5, width: 7.5, height: 5.5)
+            area = CGRect(origin: window.scene.replyPosition, size: CGSize(width: 7.5, height: 5.5))
             screenSky.opacity = 1
         }
         screenSky.frame = layerRect(area, height: RoomLayout.glass.height)
@@ -292,7 +299,9 @@ final class SceneView: NSView {
     var onDrag: ((Bool) -> Void)?
     var onContextMenu: ((NSEvent) -> Void)?
     private let stage = CALayer()
-    private let catAtlas = Artwork.catAtlas()
+    private var roomAppearance: RoomAppearance
+    private var catAtlas: Atlas<CatPose>
+    private var catLife: Atlas<CatPose>
     private let cat = makeLayer()
     private let plush = makeLayer(image: Artwork.plushMouse())
     private let sleepEffects = Artwork.sleepEffectAtlas()
@@ -311,7 +320,10 @@ final class SceneView: NSView {
 
     private var mode: SceneMode { room == nil ? .cat : .room }
 
-    override init(frame frameRect: NSRect) {
+    init(frame frameRect: NSRect, appearance: RoomAppearance) {
+        roomAppearance = appearance
+        catAtlas = Artwork.catAtlas(coat: appearance.coat)
+        catLife = Artwork.catLifeAtlas(coat: appearance.coat)
         super.init(frame: frameRect)
         wantsLayer = true
         stage.anchorPoint = .zero
@@ -345,21 +357,37 @@ final class SceneView: NSView {
         CATransaction.commit()
     }
 
+    func applyAppearance(_ appearance: RoomAppearance) {
+        guard roomAppearance != appearance else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if roomAppearance.window != appearance.window { room?.setWindowScene(appearance.window) }
+        if roomAppearance.coat != appearance.coat {
+            catAtlas = Artwork.catAtlas(coat: appearance.coat)
+            catLife = Artwork.catLifeAtlas(coat: appearance.coat)
+        }
+        roomAppearance = appearance
+        if let frame = previousFrame {
+            previousFrame = nil
+            render(frame)
+        }
+        CATransaction.commit()
+    }
+
     func render(_ frame: SceneFrame) {
         guard previousFrame != frame else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if let roomFrame = frame.room {
             if room == nil {
-                let newRoom = RoomLayers()
+                let newRoom = RoomLayers(windowScene: roomAppearance.window)
                 stage.insertSublayer(newRoom.root, below: cat)
                 room = newRoom
                 fitStage()
             }
             if frame.room != previousFrame?.room { room?.render(roomFrame) }
-            if let placement = frame.catPlacement, placement != previousFrame?.catPlacement {
-                room?.placeCatShadow(placement)
-            }
+            if frame.catPlacement != previousFrame?.catPlacement { room?.placeCatShadow(frame.catPlacement) }
+            if frame.plush != previousFrame?.plush { room?.placePlushShadow(frame.plush) }
         } else if let room {
             room.root.removeFromSuperlayer()
             self.room = nil
@@ -367,33 +395,33 @@ final class SceneView: NSView {
         }
 
         let placement = frame.catPlacement
-        let size = placement?.frame.size ?? mode.canvas
+        let size = placement.frame.size
         if cat.bounds.size != size { cat.bounds = CGRect(origin: .zero, size: size) }
-        let anchor = CGPoint(x: 0.5, y: placement == nil ? 0.5 : 5.0 / 48)
+        let anchor = CGPoint(x: 0.5, y: 5.0 / 48)
         if cat.anchorPoint != anchor { cat.anchorPoint = anchor }
-        let point = placement?.paws ?? CGPoint(x: size.width / 2, y: size.height / 2)
+        let point = placement.paws
         let position = CGPoint(x: point.x, y: mode.canvas.height - point.y)
         if cat.position != position { cat.position = position }
-        if placement?.facingLeft != previousFrame?.catPlacement?.facingLeft || placement?.tilt != previousFrame?.catPlacement?.tilt {
-            let orientation = CGAffineTransform(scaleX: placement?.facingLeft == true ? -1 : 1, y: 1)
-            cat.setAffineTransform(orientation.rotated(by: placement?.tilt ?? 0))
+        if placement.facingLeft != previousFrame?.catPlacement.facingLeft || placement.tilt != previousFrame?.catPlacement.tilt {
+            let orientation = CGAffineTransform(scaleX: placement.facingLeft ? -1 : 1, y: 1)
+            cat.setAffineTransform(orientation.rotated(by: placement.tilt))
         }
         if frame.cat != previousFrame?.cat {
-            let atlas = catAtlas.tiles[frame.cat] == nil ? room?.catLife ?? catAtlas : catAtlas
+            let usesLifeAtlas = catAtlas.tiles[frame.cat] == nil
+            let atlas = usesLifeAtlas ? catLife : catAtlas
             let oldAtlas = previousFrame.map { catAtlas.tiles[$0.cat] == nil }
-            if oldAtlas != (catAtlas.tiles[frame.cat] == nil) { cat.contents = atlas.image }
+            if oldAtlas != usesLifeAtlas { cat.contents = atlas.image }
             cat.contentsRect = atlas.textureRect(for: frame.cat)
         }
-        if let toy = frame.room?.plush, toy != previousFrame?.room?.plush {
+        if frame.plush != previousFrame?.plush {
+            let toy = frame.plush
             plush.position = CGPoint(x: toy.center.x, y: mode.canvas.height - toy.center.y)
             let pose = CGAffineTransform(rotationAngle: toy.angle).scaledBy(x: toy.facingLeft ? -1 : 1, y: 1)
             plush.setAffineTransform(pose)
             plush.isHidden = false
-        } else if frame.room == nil && !plush.isHidden {
-            plush.isHidden = true
         }
         if let effect = frame.sleepEffect {
-            sleepEffect.setAffineTransform(CGAffineTransform(scaleX: placement?.facingLeft == true ? -1 : 1, y: 1))
+            sleepEffect.setAffineTransform(CGAffineTransform(scaleX: placement.facingLeft ? -1 : 1, y: 1))
             sleepEffect.frame = layerRect(effect.frame, height: mode.canvas.height)
             sleepEffect.contentsRect = sleepEffects.textureRect(for: effect.kind)
             sleepEffect.opacity = effect.opacity
@@ -430,7 +458,7 @@ final class SceneView: NSView {
         let dy = screenPoint.y - press.screenPoint.y
         if !press.moved && dx * dx + dy * dy > 16 {
             press.moved = true
-            if press.action == .dragArea || mode == .cat {
+            if press.action == .dragArea || (mode == .cat && press.action == .pet) {
                 press.dragging = true
                 onDrag?(true)
             }
@@ -454,7 +482,8 @@ final class SceneView: NSView {
             let current = window.convertPoint(toScreen: event.locationInWindow)
             let dx = current.x - press.screenPoint.x
             let dy = current.y - press.screenPoint.y
-            let sameTarget = press.action == .pet || action(at: event.locationInWindow) == press.action
+            let movingTarget = press.action == .pet || (mode == .cat && press.action == .plush)
+            let sameTarget = movingTarget || action(at: event.locationInWindow) == press.action
             if dx * dx + dy * dy <= 16 && sameTarget {
                 onAction?(press.action)
             }
@@ -468,13 +497,16 @@ final class SceneView: NSView {
     }
 
     private func action(at windowPoint: CGPoint) -> SceneAction {
-        guard mode == .room else { return .pet }
+        guard let frame = previousFrame else { return .dragArea }
         let point = convert(windowPoint, from: nil)
         let canvas = mode.canvas
-        return RoomLayout.hit(at: CGPoint(
+        let canvasPoint = CGPoint(
             x: point.x * canvas.width / bounds.width,
             y: (bounds.height - point.y) * canvas.height / bounds.height
-        ), cat: previousFrame?.catPlacement ?? .cushion, ball: previousFrame?.room?.ball ?? YarnBall(),
-           plush: previousFrame?.room?.plush ?? .resting())
+        )
+        if let room = frame.room {
+            return RoomLayout.hit(at: canvasPoint, cat: frame.catPlacement, ball: room.ball, plush: frame.plush)
+        }
+        return CompactLayout.hit(at: canvasPoint, cat: frame.catPlacement, plush: frame.plush)
     }
 }

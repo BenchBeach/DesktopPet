@@ -2,3 +2,8 @@
 .build/
 .swiftpm/
 dist/
+.env
+.env.*
+!.env.example
+*.p12
+*.mobileprovision

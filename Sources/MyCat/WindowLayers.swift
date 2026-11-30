@@ -4,11 +4,15 @@ import QuartzCore
 @MainActor
 final class WindowLayers {
     let root = CALayer()
-    private let artwork: WindowArtwork
+    private(set) var scene: WindowScene
+    private let roomImage: CGImage
+    private var artwork: WindowArtwork
     private let base = CALayer()
     private let blend = CALayer()
+    private let skyMask = CALayer()
     private let clouds: [Cloud]
     private var previousLight: WindowLight?
+    private var placedClouds = false
     private var driftStartedAt: CFTimeInterval?
     private var driftElapsed: CFTimeInterval = 0
 
@@ -18,8 +22,10 @@ final class WindowLayers {
         let offset: CFTimeInterval
     }
 
-    init(background: CGImage) {
-        artwork = WindowArtwork(background: background)
+    init(background: CGImage, scene: WindowScene) {
+        self.scene = scene
+        roomImage = background
+        artwork = WindowArtwork(background: background, scene: scene)
         root.bounds = CGRect(origin: .zero, size: RoomLayout.glass.size)
         let aperture = CAShapeLayer()
         aperture.frame = root.bounds
@@ -34,7 +40,6 @@ final class WindowLayers {
 
         let atmosphere = CALayer()
         atmosphere.frame = root.bounds
-        let skyMask = CALayer()
         skyMask.frame = atmosphere.bounds
         skyMask.contents = artwork.skyMask
         skyMask.magnificationFilter = .nearest
@@ -46,6 +51,16 @@ final class WindowLayers {
             Self.makeCloud(near: true, y: 28, duration: 88, offset: 31),
         ]
         for cloud in clouds { atmosphere.addSublayer(cloud.layer) }
+        positionClouds()
+    }
+
+    func setScene(_ scene: WindowScene) {
+        guard self.scene != scene else { return }
+        self.scene = scene
+        artwork = WindowArtwork(background: roomImage, scene: scene)
+        skyMask.contents = artwork.skyMask
+        positionClouds()
+        previousLight = nil
     }
 
     func render(light: WindowLight, moving: Bool) {
@@ -64,8 +79,19 @@ final class WindowLayers {
             }
         }
 
-        if previousLight == nil || moving != (driftStartedAt != nil) { setDrift(moving) }
+        if !placedClouds || moving != (driftStartedAt != nil) {
+            setDrift(moving)
+            placedClouds = true
+        }
         previousLight = light
+    }
+
+    private func positionClouds() {
+        clouds[1].layer.position.y = switch scene {
+        case .neighborhood: 28
+        case .metropolis: 34
+        case .countryside: 36
+        }
     }
 
     private func setDrift(_ moving: Bool) {

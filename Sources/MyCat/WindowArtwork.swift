@@ -1,44 +1,61 @@
 import CoreGraphics
 
-/// Color the existing sky and skyline in place so the window frame and city stay aligned.
+/// Build the four lighting plates and the mask that keeps drifting clouds behind the horizon.
 struct WindowArtwork {
     let phases: [WindowPhase: CGImage]
     let skyMask: CGImage
 
-    init(background: CGImage) {
+    init(background: CGImage, scene: WindowScene = .neighborhood) {
         let glass = RoomLayout.glass
         let crop = CGRect(x: glass.minX * 2, y: glass.minY * 2, width: glass.width * 2, height: glass.height * 2)
         let original = SpriteRaster(background.cropping(to: crop)!)
+        let landscape = Artwork.windowLandscape(scene).map(SpriteRaster.init)
+        let skyline = landscape.map { Self.skyline(in: $0, scene: scene) }
+        let view = landscape ?? original
         var mask = SpriteRaster(width: original.width, height: original.height)
-        var colors: [WindowPhase: SpriteRaster] = [.night: original, .morning: original, .day: original]
+        let relit: [WindowPhase] = [.night, .morning, .day]
+        var colors: [WindowPhase: SpriteRaster] = [.dusk: original, .night: original, .morning: original, .day: original]
         let aperture = RoomLayout.glassMask()
+        let depth: Double = switch scene {
+        case .neighborhood: 106
+        case .metropolis: 65
+        case .countryside: 55
+        }
+        let columns = skyline == nil ? [57, 63, 69, 74, 80] : [18, 31, 57, 63, 69, 80, 107, 120]
         for y in 0..<original.height {
             let row = Int(crop.minY) + y
-            let skyDepth = min(1, Double(y) / 106)
-            let baseline = [57, 63, 69, 74, 80].map { x in
-                Self.pixel(in: original, x: x, y: y).luma
-            }.sorted()[2]
+            let skyDepth = min(1, Double(y) / depth)
+            let tones = columns.compactMap { x -> Double? in
+                if let skyline, y >= skyline[x] { return nil }
+                return Self.pixel(in: view, x: x, y: y).luma
+            }.sorted()
+            let baseline = tones.isEmpty ? 0 : tones[tones.count / 2]
             for x in 0..<original.width {
                 let screenPoint = CGPoint(x: (Double(x) + 0.5) / 2, y: (Double(original.height - y) - 0.5) / 2)
                 guard aperture.contains(screenPoint) else { continue }
-                let source = Self.pixel(in: original, x: x, y: y)
-                let sky = Self.isSky(source, x: x, row: row, baseline: baseline)
+                if skyline != nil && Self.isSillFlower(x: x, y: y) { continue }
+                let source = Self.pixel(in: view, x: x, y: y)
+                let sky = skyline.map { y < $0[x] } ?? Self.isSky(source, x: x, row: row, baseline: baseline)
                 let index = (y * original.width + x) * 4
                 if sky {
                     Self.write(RGB(255, 255, 255), into: &mask.bytes, index: index)
                 }
-                for phase in [WindowPhase.night, .morning, .day] {
-                    let tone = sky
-                        ? Self.skyColor(phase, y: skyDepth, texture: source.luma - baseline)
-                        : Self.streetColor(phase, original: source, x: x, row: row)
+                if skyline != nil { Self.write(source, into: &colors[.dusk]!.bytes, index: index) }
+                for phase in relit {
+                    let tone: RGB
+                    if sky {
+                        tone = Self.skyColor(phase, y: skyDepth, texture: source.luma - baseline)
+                    } else if scene == .neighborhood {
+                        tone = Self.streetColor(phase, original: source, x: x, row: row)
+                    } else {
+                        tone = Self.landscapeColor(phase, scene: scene, original: source, x: x, y: y)
+                    }
                     Self.write(tone, into: &colors[phase]!.bytes, index: index)
                 }
             }
         }
         Self.addNightSky(to: &colors[.night]!, mask: mask)
-        var rendered = colors.mapValues { $0.image() }
-        rendered[.dusk] = original.image()
-        phases = rendered
+        phases = colors.mapValues { $0.image() }
         skyMask = mask.image()
     }
 
@@ -94,6 +111,35 @@ struct WindowArtwork {
         }
     }
 
+    private static func skyline(in landscape: SpriteRaster, scene: WindowScene) -> [Int] {
+        let city = scene == .metropolis
+        let bottom = city ? 70 : 61
+        return (0..<landscape.width).map { x in
+            var lastWasLand = false
+            for y in 39..<bottom {
+                let c = pixel(in: landscape, x: x, y: y)
+                let limit = city ? 75 + Double(y - 37) * 2.4 : 83 + Double(y - 38) * 2.7
+                let skyHue = c.b - c.g > 26 || (c.r - c.g > 55 && c.b > c.g - 84)
+                let isLand = c.luma < limit || !skyHue
+                // A two-pixel run keeps isolated sunset highlights from cutting the sky short.
+                if lastWasLand && isLand { return y - 1 }
+                lastWasLand = isLand
+            }
+            return bottom
+        }
+    }
+
+    private static func isSillFlower(x: Int, y: Int) -> Bool {
+        // The sill's flowers and pot overlap the lower-left edge of the glass crop.
+        let row = y - 94
+        return flowerWidths.indices.contains(row) && x < flowerWidths[row]
+    }
+
+    private static let flowerWidths = [
+        5, 7, 8, 9, 10, 10, 11, 14, 16, 17, 17, 18, 18, 17,
+        17, 17, 17, 18, 18, 18, 17, 16, 16, 10, 10, 10, 11, 11,
+    ]
+
     private static func skyColor(_ phase: WindowPhase, y: Double, texture: Double) -> RGB {
         let top: RGB
         let horizon: RGB
@@ -132,6 +178,29 @@ struct WindowArtwork {
                 return RGB(c.r * 0.57 + 34, c.g * 0.89 + 44, c.b * 0.62 + 22)
             }
             return RGB(c.r * 0.6 + c.luma * 0.4 + 31, c.g * 0.79 + 35, c.b * 0.83 + 32)
+        }
+    }
+
+    private static func landscapeColor(_ phase: WindowPhase, scene: WindowScene, original c: RGB, x: Int, y: Int) -> RGB {
+        let city = scene == .metropolis
+        let aroundFarmhouse = (18..<50).contains(x) && (73..<89).contains(y)
+        let warmLight = c.r > 174 && c.g > 104 && c.b < c.r * 0.63 && c.g > c.b * 1.15
+        switch phase {
+        case .night:
+            if warmLight && (city || aroundFarmhouse) { return c.mix(RGB(255, 195, 105), 0.18) }
+            return RGB(c.r * 0.39 + 6, c.g * 0.49 + 8, c.b * 0.68 + 19)
+        case .morning:
+            return RGB(c.r * 0.88 + 26, c.g * 0.91 + 26, c.b * 0.94 + 25)
+        case .day:
+            if city && warmLight {
+                return c.mix(RGB(c.luma + 12, c.luma + 18, c.luma + 23), 0.78)
+            }
+            if !city && c.g > c.b + 20 && c.r < c.g * 1.48 {
+                return RGB(c.r * 0.86 + 19, c.g * 1.06 + 18, c.b * 0.86 + 21)
+            }
+            return RGB(c.r * 0.75 + c.luma * 0.18 + 28, c.g * 0.94 + 24, c.b * 0.93 + 29)
+        case .dusk:
+            return c
         }
     }
 

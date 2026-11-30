@@ -9,6 +9,7 @@ enum SceneChecks {
         expiryAndFold()
         ambientAndVisibility()
         catLifeAndPlane()
+        compactCatLife()
         desktopReflection()
         mouseHand()
         screenProjects()
@@ -19,6 +20,7 @@ enum SceneChecks {
         roomProps()
         timeOfDay()
         artAndLayout()
+        roomAppearance()
         print("MyCat scene checks passed.")
     }
 
@@ -98,12 +100,6 @@ enum SceneChecks {
         expect(passing.room?.airplane?.start == 24_000)
         expect(state.update(at: 29_800).frame.room?.airplane == nil)
 
-        var compact = SceneState(mode: .cat, quiet: false)
-        compact.setVisible(true, at: 0)
-        expect(compact.update(at: 121_500).frame.sleepEffect?.kind == .bubble)
-        expect(compact.update(at: 124_300).frame.sleepEffect?.kind == .burst)
-        expect(compact.update(at: 126_000).frame.cat == .nap)
-
         var routine = CatRoutine(chooseIndex: { _ in 0 })
         routine.reset(at: 0)
         var now: Milliseconds = 0
@@ -126,6 +122,67 @@ enum SceneChecks {
             now = next
         }
         expect(washed && kneaded && rubbed && napSpots.count == 2)
+    }
+
+    private static func compactCatLife() {
+        var state = SceneState(mode: .room, quiet: false)
+        state.setVisible(true, at: 0)
+        state.setMode(.cat, at: 100)
+        let folded = state.update(at: 100)
+        expect(folded.frame.cat == .sit && folded.frame.room == nil)
+        expect(folded.deadline == 1_900)
+        let canvas = CGRect(origin: .zero, size: SceneMode.cat.canvas)
+        var poses: Set<CatPose> = []
+        var sleepEffects: Set<SleepEffect.Kind> = []
+        var stretchedAfterSleep = false
+        var carriedToy = false
+        var now: Milliseconds = 1_900
+        while now < 48_000 {
+            let update = state.update(at: now)
+            let frame = update.frame
+            expect(frame.room == nil && canvas.contains(frame.catPlacement.frame) && canvas.contains(frame.plush.hitbox))
+            if let effect = frame.sleepEffect {
+                expect(canvas.contains(effect.frame))
+                sleepEffects.insert(effect.kind)
+            }
+            if frame.cat == .stretch && poses.contains(.nap) { stretchedAfterSleep = true }
+            carriedToy = carriedToy || frame.plush.held
+            poses.insert(frame.cat)
+            guard let next = update.deadline else { break }
+            expect(next > now)
+            now = next
+        }
+        expect(poses.contains(.nap) && sleepEffects == [.bubble, .burst] && stretchedAfterSleep)
+        expect(poses.contains(.step(1)) && poses.contains(.hunt(1)) && carriedToy)
+
+        var quiet = SceneState(mode: .cat, quiet: true)
+        quiet.setVisible(true, at: 0)
+        let resting = quiet.update(at: 0)
+        let cat = resting.frame.catPlacement
+        let toy = resting.frame.plush
+        expect(resting.deadline == nil)
+        let catPoint = CGPoint(x: cat.hitBox.midX, y: cat.hitBox.midY)
+        expect(CompactLayout.hit(at: catPoint, cat: cat, plush: toy) == .pet)
+        expect(CompactLayout.hit(at: toy.center, cat: cat, plush: toy) == .plush)
+        quiet.perform(.plush, at: 100)
+        expect(quiet.update(at: 100).deadline != nil)
+        let moving = quiet.update(at: 200).frame.plush
+        expect(moving.center.x < toy.center.x && moving.center.y < toy.center.y)
+        quiet.setDragging(true, at: 200)
+        _ = quiet.update(at: 200)
+        let dragging = quiet.update(at: 700)
+        expect(dragging.frame.cat == .held && dragging.frame.plush == moving && dragging.deadline == nil)
+        quiet.setDragging(false, at: 700)
+        expect(quiet.update(at: 700).frame.plush == moving)
+        let carrying = quiet.update(at: 3_300).frame
+        expect(carrying.plush.held)
+        expect(CompactLayout.hit(at: carrying.plush.center, cat: carrying.catPlacement, plush: carrying.plush) == .plush)
+        let settled = quiet.update(at: 8_000)
+        expect(settled.deadline == nil && !settled.frame.plush.held && settled.frame.plush.center.y == toy.center.y)
+        quiet.perform(.pet, at: 8_100)
+        expect(quiet.update(at: 8_100).frame.cat == .pet(0))
+        quiet.setVisible(false, at: 8_200)
+        expect(quiet.update(at: 8_200).deadline == nil)
     }
 
     private static func desktopReflection() {
@@ -215,7 +272,7 @@ enum SceneChecks {
         expect(invited.deadline != nil)
         expect(state.update(at: 500).frame.cat == .leap)
         let landing = state.update(at: 890).frame
-        expect(landing.cat == .land && landing.catPlacement?.paws.y == 77)
+        expect(landing.cat == .land && landing.catPlacement.paws.y == 77)
         let playing = state.update(at: 2_970).frame
         expect(playing.cat == .bat && (playing.room?.ball.x ?? 0) > YarnBall.restingX)
         expect(state.update(at: 14_000).deadline == nil)
@@ -226,10 +283,10 @@ enum SceneChecks {
         expect(RoomLayout.hit(at: toy.center) == .plush)
         var state = SceneState(mode: .room, quiet: true)
         state.setVisible(true, at: 0)
-        expect(state.update(at: 0).frame.room?.plush == toy)
+        expect(state.update(at: 0).frame.plush == toy)
         state.perform(.plush, at: 100)
         _ = state.update(at: 100)
-        let moving = state.update(at: 200).frame.room!.plush
+        let moving = state.update(at: 200).frame.plush
         expect(moving.center.x < toy.center.x && moving.center.y < toy.center.y)
 
         var held = false
@@ -237,8 +294,8 @@ enum SceneChecks {
         var now: Milliseconds = 200
         while now < 8_000 {
             let update = state.update(at: now)
-            if let plush = update.frame.room?.plush, plush.held {
-                expect(update.frame.catPlacement?.paws.y == PlushToy.floorY)
+            if update.frame.plush.held {
+                expect(update.frame.catPlacement.paws.y == PlushToy.floorY)
                 held = true
             } else if held {
                 released = true
@@ -248,7 +305,7 @@ enum SceneChecks {
         }
         let settled = state.update(at: 8_000)
         expect(held && released && settled.deadline == nil)
-        expect(settled.frame.room?.plush.center.y == toy.center.y)
+        expect(settled.frame.plush.center.y == toy.center.y)
     }
 
     private static func roomProps() {
@@ -280,7 +337,7 @@ enum SceneChecks {
         }
         let play = scene.update(at: 1_600).frame
         expect(play.room?.props.first?.surprise == true)
-        if case .knead = play.cat { expect(play.catPlacement?.paws.x == 38) }
+        if case .knead = play.cat { expect(play.catPlacement.paws.x == 38) }
         else { expect(false) }
         scene.setMode(.cat, at: 1_900)
         expect(scene.update(at: 1_900).frame.room == nil)
@@ -433,6 +490,43 @@ enum SceneChecks {
         expect(RoomLayout.hit(at: CGPoint(x: 139, y: 76)) == .keyboard)
         expect(RoomLayout.hit(at: CGPoint(x: 151, y: 76)) == .mouse)
         expect(RoomLayout.hit(at: CGPoint(x: YarnBall.restingX, y: 74)) == .yarn)
+    }
+
+    private static func roomAppearance() {
+        let backdrop = Artwork.roomBackground()
+        let skylinePixel = (70 * 140 + 110) * 4
+        let flowerPixel = (101 * 140 + 4) * 4
+        let skylineSamples = skylinePixel..<(skylinePixel + 3)
+        let flower = flowerPixel..<(flowerPixel + 4)
+        let scenes = WindowScene.allCases.map { WindowArtwork(background: backdrop, scene: $0) }
+        let dusk = scenes.map { SpriteRaster($0.phases[.dusk]!) }
+        expect(Set(dusk.map { Array($0.bytes[skylineSamples]) }).count == 3)
+        for (window, plate) in zip(scenes, dusk) {
+            expect(window.phases.count == WindowPhase.allCases.count)
+            expect(plate.bytes[flower] == dusk[0].bytes[flower])
+            expect(alpha(in: window.skyMask, x: 70, y: 24) == 255)
+            expect(alpha(in: window.skyMask, x: 70, y: 116) == 0)
+            let sky = (30 * plate.width + 70) * 4 + 1
+            let day = SpriteRaster(window.phases[.day]!)
+            let night = SpriteRaster(window.phases[.night]!)
+            expect(Int(day.bytes[sky]) > Int(night.bytes[sky]) + 70)
+        }
+        expect(alpha(in: scenes[1].skyMask, x: 79, y: 57) == 0)
+        expect(alpha(in: scenes[2].skyMask, x: 8, y: 51) == 0)
+        expect(alpha(in: scenes[2].skyMask, x: 65, y: 54) == 255)
+        let coats = [
+            (Artwork.catAtlas(), Artwork.catAtlas(coat: .brownTabby), [CatPose.sit, .nap, .defensive(3)]),
+            (Artwork.catLifeAtlas(), Artwork.catLifeAtlas(coat: .brownTabby), [CatPose.step(1), .wash(1), .mouth(1)]),
+        ]
+        for (orange, tabby, poses) in coats {
+            expect(orange.tiles == tabby.tiles)
+            for pose in poses {
+                let original = SpriteRaster(orange.image.cropping(to: orange.tiles[pose]!)!)
+                let recolored = SpriteRaster(tabby.image.cropping(to: tabby.tiles[pose]!)!)
+                expect(original.bytes != recolored.bytes)
+                expect(stride(from: 3, to: original.bytes.count, by: 4).allSatisfy { original.bytes[$0] == recolored.bytes[$0] })
+            }
+        }
     }
 
     private static func alpha(in image: CGImage, x: Int, y: Int) -> UInt8 {

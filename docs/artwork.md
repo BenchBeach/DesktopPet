@@ -11,6 +11,28 @@
 | [CatLife.png](../support/Art/CatLife.png) | 睡醒伸展、四步步态、起跳落地和拨毛线球 |
 | [CatHabits.png](../support/Art/CatHabits.png) | 九帧舔爪洗脸、交替踩奶和抬头看窗 |
 | [CatFloor.png](../support/Art/CatFloor.png) | 九帧蹭腿、扑玩偶和叼咬 |
+| [WindowCity.png](../support/Art/WindowCity.png) | 繁华都市，远处楼群和穿过街区的车流灯带 |
+| [WindowFields.png](../support/Art/WindowFields.png) | 乡村田园，农舍、田埂和远山 |
+
+## 可切换窗景
+
+都市、田园窗景使用内置图像生成工具，由文字生成原始插画，再以面积采样缩至 140 × 122 px。应用将它们合成在同一扇拱窗内，沿用窗台花盆，并为云层、上午、白天和夜晚生成各自的遮罩与色板。狸花猫使用现有透明动作帧的灰褐毛色调色板，沿用原有条纹和眼睛细节。
+
+### 繁华都市
+
+```
+Use case: stylized-concept.
+Asset type: a finished pixel-art exterior background plate for the inside of an existing desktop companion window. Image 1 is the pixel-art technique and warm color relationship reference only. Draw the OUTSIDE landscape edge to edge, on a single nearly square landscape rectangle roughly 7:6. The result will be sampled at exactly 140 by 122 art pixels and viewed inside an arch that trims the top corners. Keep the identifying objects away from crop corners. The actual arch, room, furniture, interior plants and characters are absent. Fill the rectangle completely with opaque landscape. Masterfully crisp discrete square pixel clusters, fine selective dithering, dimensional silhouettes built in layered distance, rich colors with limited strong accents. No photographic blur, borders, graphic UI, text, signatures, or watermarks. Keep an open dusk sky with unobstructed blue-violet upper half and warm subdued apricot near the horizon. Use tiny quiet painterly pixel wisps only. All the source detail should read at final icon-sized scale.
+Subject: a lively contemporary metropolis seen from an elevated neighborhood, with a dense layered downtown skyline and subtle rush-hour life. Compose several tall distinct skyscraper silhouettes, closely spaced medium-height rooftops with warm lit windows, and a curved multi-lane road marked with tiny white and red traffic glints toward the bottom. Keep the tallest central silhouette below the upper third and most rooftops in the lower half of the plate. Deep indigo glass, plum masonry, touches of copper and a few electric teal window accents. Use a coherent composition that is visibly more bustling and vertical than the quiet skyline in the reference. Buildings should have simple strong window groupings and a clean contrast against the sky. No recognizable real-world skyline, advertising, signs, or giant sun or moon.
+```
+
+### 乡村田园
+
+```
+Use case: stylized-concept.
+Asset type: a finished pixel-art exterior background plate for the inside of an existing desktop companion window. Image 1 is the pixel-art technique and warm color relationship reference only. Draw the OUTSIDE landscape edge to edge, on a single nearly square landscape rectangle roughly 7:6. The result will be sampled at exactly 140 by 122 art pixels and viewed inside an arch that trims the top corners. Keep the identifying objects away from crop corners. The actual arch, room, furniture, interior plants and characters are absent. Fill the rectangle completely with opaque landscape. Masterfully crisp discrete square pixel clusters, fine selective dithering, dimensional silhouettes built in layered distance, rich colors with limited strong accents. No photographic blur, borders, graphic UI, text, signatures, or watermarks. Keep an open dusk sky with unobstructed blue-violet upper half and warm subdued apricot near the horizon. Use tiny quiet painterly pixel wisps only. All the source detail should read at final icon-sized scale.
+Subject: a pastoral village landscape with gently rolling jade and olive hills in layered silhouettes, quilt-like cultivated plots, an old low ivory farmhouse with a rust-red roof and a small shed, a few lively trees, and a pale winding lane that runs toward the viewer. Put the farm and crop rows in the lower half where they stay readable, hills rising behind them and a low dark olive hedgerow on one side. Dusty sage, fresh leaf green, wheat gold, plum distant hills, a few warm windows. A peaceful lived-in working village with field texture and some small details rather than an empty generic lawn. Keep sky above the hills open, including the center for animated cloud sprites. No furnishings, potted plants or figures in the foreground and no giant sun or moon.
+```
 
 ## 无台灯书桌与放大显示器
 

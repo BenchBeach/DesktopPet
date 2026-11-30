@@ -2,6 +2,25 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
+enum CompactLayout {
+    static let size = CGSize(width: 96, height: 48)
+    static let floorY: CGFloat = 43
+    static let catScale: CGFloat = 0.88
+    static let leftCatX: CGFloat = 32
+    static let rightCatX: CGFloat = 64
+    static let leftToyX: CGFloat = 36
+    static let rightToyX: CGFloat = 60
+
+    static func otherToyPosition(from x: CGFloat) -> CGFloat {
+        x >= size.width / 2 ? leftToyX : rightToyX
+    }
+
+    static func hit(at point: CGPoint, cat: CatPlacement, plush: PlushToy) -> SceneAction {
+        if plush.hitbox.contains(point) { return .plush }
+        return cat.hitBox.contains(point) ? .pet : .dragArea
+    }
+}
+
 enum RoomLayout {
     static let size = CGSize(width: 192, height: 120)
     static let glass = CGRect(x: 17.5, y: 12, width: 70, height: 61)
@@ -17,18 +36,13 @@ enum RoomLayout {
         (.person, CGRect(x: 92, y: 41, width: 31, height: 66)),
     ]
 
-    static func catHitBox(_ placement: CatPlacement) -> CGRect {
-        let frame = placement.frame
-        return frame.insetBy(dx: 5 * placement.scale, dy: 6 * placement.scale)
-    }
-
     static func hit(
         at point: CGPoint, cat: CatPlacement = .cushion, ball: YarnBall = YarnBall(), plush: PlushToy = .resting()
     ) -> SceneAction {
         if CGRect(x: ball.x - 4.5, y: 68.5, width: 9, height: 9).contains(point) { return .yarn }
         if !plush.held && plush.hitbox.contains(point) { return .plush }
         if let prop = RoomProp.all.first(where: { $0.contains(point) }) { return .prop(prop) }
-        if catHitBox(cat).contains(point) { return .pet }
+        if cat.hitBox.contains(point) { return .pet }
         if let hotspot = hotspots.first(where: { $0.1.contains(point) }) { return hotspot.0 }
         if glass.contains(point) {
             let local = CGPoint(x: point.x - glass.minX, y: glass.maxY - point.y)
@@ -197,8 +211,8 @@ enum Artwork {
         return p.image()
     }
 
-    static func catAtlas() -> Atlas<CatPose> {
-        let sheet = asset("Tabby", width: 288, height: 192)
+    static func catAtlas(coat: CatCoat = .orange) -> Atlas<CatPose> {
+        let sheet = coat.tint(asset("Tabby", width: 288, height: 192))
         let frames = (0..<6).map { index in
             sheet.cropping(to: CGRect(x: index % 3 * 96, y: index / 3 * 96, width: 96, height: 96))!
         }
@@ -208,12 +222,12 @@ enum Artwork {
         for pose in poses {
             atlas.add(pose, width: 96, height: 96) { drawCat($0, pose, frames: frames) }
         }
-        addSleepFrames(to: &atlas)
+        addSleepFrames(to: &atlas, coat: coat)
         return atlas.makeAtlas()
     }
 
-    private static func addSleepFrames(to atlas: inout AtlasBuilder<CatPose>) {
-        let life = asset("CatLife", width: 384, height: 288)
+    private static func addSleepFrames(to atlas: inout AtlasBuilder<CatPose>, coat: CatCoat) {
+        let life = coat.tint(asset("CatLife", width: 384, height: 288))
         let nap = life.cropping(to: CGRect(x: 0, y: 0, width: 96, height: 96))!
         let wake = life.cropping(to: CGRect(x: 96, y: 0, width: 96, height: 96))!
         let awakePixels = SpriteRaster(wake)
@@ -231,8 +245,8 @@ enum Artwork {
         }
     }
 
-    static func catLifeAtlas() -> Atlas<CatPose> {
-        let image = asset("CatLife", width: 384, height: 288)
+    static func catLifeAtlas(coat: CatCoat = .orange) -> Atlas<CatPose> {
+        let image = coat.tint(asset("CatLife", width: 384, height: 288))
         let poses: [CatPose] = [
             .nap, .wake, .stretch, .rise, .step(0), .step(1), .step(2), .step(3),
             .crouch, .leap, .land, .bat
@@ -253,7 +267,7 @@ enum Artwork {
         let habitPoses = (0..<3).map(CatPose.wash) + (0..<3).map(CatPose.knead) + (0..<3).map(CatPose.gaze)
         let floorPoses = (0..<3).map(CatPose.rub) + (0..<3).map(CatPose.hunt) + (0..<3).map(CatPose.mouth)
         for (name, poses) in [("CatHabits", habitPoses), ("CatFloor", floorPoses)] {
-            let sheet = asset(name, width: 288, height: 288)
+            let sheet = coat.tint(asset(name, width: 288, height: 288))
             for (index, pose) in poses.enumerated() {
                 let tile = CGRect(x: index % 3 * 96, y: index / 3 * 96, width: 96, height: 96)
                 let frame = sheet.cropping(to: tile)!
@@ -366,6 +380,14 @@ enum Artwork {
 
     static func roomBackground() -> CGImage {
         asset("DuskRoom", width: 384, height: 240)
+    }
+
+    static func windowLandscape(_ scene: WindowScene) -> CGImage? {
+        switch scene {
+        case .neighborhood: nil
+        case .metropolis: asset("WindowCity", width: 140, height: 122)
+        case .countryside: asset("WindowFields", width: 140, height: 122)
+        }
     }
 
     static func plushMouse() -> CGImage {
