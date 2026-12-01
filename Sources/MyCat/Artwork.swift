@@ -147,6 +147,16 @@ struct Atlas<Key: Hashable> {
     }
 }
 
+struct CatArtwork {
+    let base: Atlas<CatPose>
+    let life: Atlas<CatPose>
+
+    init(coat: CatCoat) {
+        base = Artwork.catAtlas(coat: coat)
+        life = Artwork.catLifeAtlas(coat: coat)
+    }
+}
+
 private struct AtlasBuilder<Key: Hashable> {
     private let canvas: Pixels
     private let width: Int
@@ -251,7 +261,7 @@ enum Artwork {
             .nap, .wake, .stretch, .rise, .step(0), .step(1), .step(2), .step(3),
             .crouch, .leap, .land, .bat
         ]
-        var atlas = AtlasBuilder<CatPose>(width: 480, height: 672)
+        var atlas = AtlasBuilder<CatPose>(width: 672, height: 576)
         var frames: [CatPose: SpriteRaster] = [:]
         for (index, pose) in poses.enumerated() where pose != .nap && pose != .wake {
             let tile = CGRect(x: index % 4 * 96, y: index / 4 * 96, width: 96, height: 96)
@@ -266,10 +276,12 @@ enum Artwork {
         }
         let habitPoses = (0..<3).map(CatPose.wash) + (0..<3).map(CatPose.knead) + (0..<3).map(CatPose.gaze)
         let floorPoses = (0..<3).map(CatPose.rub) + (0..<3).map(CatPose.hunt) + (0..<3).map(CatPose.mouth)
-        for (name, poses) in [("CatHabits", habitPoses), ("CatFloor", floorPoses)] {
-            let sheet = coat.tint(asset(name, width: 288, height: 288))
+        let playPoses = (0..<4).map(CatPose.scratch) + (0..<4).map(CatPose.wrestle)
+        for (name, columns, rows, poses) in [("CatHabits", 3, 3, habitPoses), ("CatFloor", 3, 3, floorPoses),
+                                             ("CatPlay", 4, 2, playPoses)] {
+            let sheet = coat.tint(asset(name, width: columns * 96, height: rows * 96))
             for (index, pose) in poses.enumerated() {
-                let tile = CGRect(x: index % 3 * 96, y: index / 3 * 96, width: 96, height: 96)
+                let tile = CGRect(x: index % columns * 96, y: index / columns * 96, width: 96, height: 96)
                 let frame = sheet.cropping(to: tile)!
                 atlas.add(pose, width: 96, height: 96) { $0.draw(frame, x: 0, y: 0, width: 96, height: 96) }
             }
@@ -545,7 +557,7 @@ enum Artwork {
         case .eat(let stage): index = stage < 3 ? 0 : 1
         case .defensive: index = 5
         case .nap, .wake, .stretch, .rise, .step, .crouch, .leap, .land, .bat, .between, .wash, .knead, .gaze, .shake,
-             .rub, .hunt, .mouth:
+             .rub, .hunt, .mouth, .scratch, .wrestle:
             preconditionFailure("This pose belongs to the cat's animated artwork.")
         }
         if case let .defensive(stage) = pose {

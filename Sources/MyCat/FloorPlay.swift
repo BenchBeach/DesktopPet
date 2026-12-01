@@ -9,6 +9,7 @@ struct PlushToy: Equatable {
     var angle: CGFloat = 0
     var facingLeft = false
     var held = false
+    var behindPaws = false
 
     static func resting(at x: CGFloat = homeX, floorY: CGFloat = PlushToy.floorY, facingLeft: Bool? = nil) -> PlushToy {
         PlushToy(center: CGPoint(x: x, y: floorY - 3), facingLeft: facingLeft ?? (x > 118))
@@ -42,31 +43,46 @@ struct PlushToss {
 }
 
 struct PlushChase {
-    static let duration: Milliseconds = 3_760
+    enum Play {
+        case carry, wrestle
+    }
+
     static let scale: CGFloat = 0.73
+    private static let caughtAt: Milliseconds = 1_520
+    private static let rollAt: Milliseconds = 280
+    private static let releaseAt: Milliseconds = 1_720
+    private static let kicks = [1, 2, 3, 1, 3, 2, 1, 2, 3, 2]
 
     let origin: CGFloat
     let finalToy: CGFloat
     let floorY: CGFloat
     let catScale: CGFloat
+    let play: Play
 
-    init(origin: CGFloat, destination: CGFloat? = nil, floorY: CGFloat = PlushToy.floorY, catScale: CGFloat = PlushChase.scale) {
+    var duration: Milliseconds { play == .carry ? 3_760 : 4_320 }
+
+    init(origin: CGFloat, destination: CGFloat? = nil, floorY: CGFloat = PlushToy.floorY,
+         catScale: CGFloat = PlushChase.scale, play: Play = .carry) {
         self.origin = origin
         self.finalToy = destination ?? origin + (origin >= 118 ? -36 : 36)
         self.floorY = floorY
         self.catScale = catScale
+        self.play = play
     }
 
     var facingLeft: Bool { finalToy < origin }
     private var heading: CGFloat { facingLeft ? -1 : 1 }
     private var reachScale: CGFloat { catScale / Self.scale }
     private var mouthReach: CGFloat { 11.5 * reachScale * heading }
-    private var catchToy: CGFloat { finalToy - 4 * heading }
+    private var catchToy: CGFloat { finalToy - (play == .carry ? 4 : 11.5) * heading }
     private var catchPaws: CGFloat { catchToy - mouthReach }
     var startPaws: CGFloat { origin - mouthReach }
-    var finalPaws: CGFloat { finalToy - mouthReach }
+    var finalPaws: CGFloat { play == .carry ? finalToy - mouthReach : catchPaws }
 
     func frame(at elapsed: Milliseconds) -> CatRoutineFrame {
+        if play == .wrestle, elapsed >= Self.caughtAt {
+            return wrestle(at: elapsed - Self.caughtAt)
+        }
         let pose: CatPose
         var x = startPaws
         var y = floorY
@@ -98,7 +114,7 @@ struct PlushChase {
             tilt = 0.07 * sin(2 * .pi * t)
             inAir = true
             pose = .hunt(1)
-        case ..<1_520:
+        case ..<Self.caughtAt:
             x = catchPaws
             height = 1 - 0.08 * sin(.pi * unit(elapsed - 1_260, length: 260))
             pose = .hunt(2)
@@ -135,6 +151,59 @@ struct PlushChase {
                                                facingLeft: facingLeft, stretch: CGSize(width: 1, height: height), tilt: tilt),
             inAir: inAir, plush: toy
         )
+    }
+
+    private func wrestle(at elapsed: Milliseconds) -> CatRoutineFrame {
+        let releaseAge = elapsed - Self.releaseAt
+        let kickAge = max(0, elapsed - Self.rollAt)
+        let roll = ease(unit(elapsed - Self.rollAt, length: 300)) * (1 - ease(unit(releaseAge - 180, length: 430)))
+        let kickWindow = ease(unit(kickAge, length: 190)) * (1 - ease(unit(releaseAge + 135, length: 135)))
+        let kick = sin(2 * .pi * CGFloat(kickAge) / 305) * kickWindow
+        let placement = wrestlingPlacement(roll: roll, kick: kick)
+        let pose: CatPose
+        let toy: PlushToy
+        switch elapsed {
+        case ..<Self.rollAt:
+            pose = .wrestle(0)
+            let lift = ease(unit(elapsed, length: Self.rollAt))
+            let grip = grippingToy(at: placement, kick: 0)
+            toy = PlushToy(center: CGPoint(x: blend(catchToy, grip.center.x, lift),
+                                           y: blend(floorY - 3, grip.center.y, lift)),
+                           angle: grip.angle * lift, facingLeft: facingLeft, held: elapsed >= 90,
+                           behindPaws: elapsed >= 135)
+        case ..<Self.releaseAt:
+            let index = min(Self.kicks.count - 1, Int(kickAge / 145))
+            pose = .wrestle(Self.kicks[index])
+            toy = grippingToy(at: placement, kick: kick)
+        default:
+            pose = releaseAge < 245 ? .wrestle(1) : (releaseAge < 610 ? .wrestle(0) : .hunt(2))
+            if releaseAge < 620 {
+                let grip = grippingToy(at: wrestlingPlacement(roll: 1, kick: 0), kick: 0)
+                let progress = unit(releaseAge, length: 620)
+                let sliding = PlushToy.sliding(from: grip.center.x, to: finalToy, progress: progress, floorY: floorY)
+                toy = PlushToy(center: CGPoint(x: sliding.center.x,
+                                               y: sliding.center.y + (grip.center.y - floorY + 3) * (1 - progress)),
+                               angle: sliding.angle + grip.angle * (1 - progress), facingLeft: sliding.facingLeft)
+            } else {
+                toy = .resting(at: finalToy, floorY: floorY, facingLeft: !facingLeft)
+            }
+        }
+        return CatRoutineFrame(pose: pose, placement: placement, plush: toy)
+    }
+
+    private func wrestlingPlacement(roll: CGFloat, kick: CGFloat) -> CatPlacement {
+        CatPlacement(paws: CGPoint(x: catchPaws - (2.5 * roll - 0.6 * kick) * heading * catScale, y: floorY),
+                     scale: catScale, facingLeft: facingLeft,
+                     stretch: CGSize(width: 1 + 0.05 * roll, height: 1 - 0.055 * roll + 0.017 * kick),
+                     tilt: -0.07 * roll + 0.035 * kick)
+    }
+
+    private func grippingToy(at placement: CatPlacement, kick: CGFloat) -> PlushToy {
+        let grip = CGPoint(x: (12.3 + 1.25 * kick) * catScale * placement.stretch.width,
+                           y: (4.4 + 1.05 * abs(kick)) * catScale * placement.stretch.height)
+        let offset = grip.applying(CGAffineTransform(scaleX: heading, y: 1).rotated(by: placement.tilt))
+        return PlushToy(center: CGPoint(x: placement.paws.x + offset.x, y: floorY - offset.y),
+                        angle: heading * (-0.22 + 0.18 * kick), facingLeft: facingLeft, held: true, behindPaws: true)
     }
 
     private func unit(_ elapsed: Milliseconds, length: Milliseconds) -> CGFloat {

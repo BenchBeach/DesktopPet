@@ -43,6 +43,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var followsInput: Bool
     private var roomScale: RoomScale
     private var appearance: RoomAppearance
+    private var handoff: CatHandoffWindow?
+    private var pendingCoat: CatCoat?
     private var preferences: PreferencesController?
     private var placement: Placement?
     private var requestedVisible = true
@@ -122,6 +124,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
+        finishCatHandoff(at: FrameScheduler.now, applyPending: true)
         scene.cancelPress()
         state.setDragging(false, at: FrameScheduler.now)
         placeWindow()
@@ -134,6 +137,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         scheduler.cancel()
+        handoff?.orderOut(nil)
         for token in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(token) }
         for token in clockObservers { NotificationCenter.default.removeObserver(token) }
         if let powerObserver { NotificationCenter.default.removeObserver(powerObserver) }
@@ -196,11 +200,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private var isPlayable: Bool {
-        requestedVisible && screensAwake && sessionActive && panel.isVisible && panel.occlusionState.contains(.visible)
+        requestedVisible && screensAwake && sessionActive && panel.isVisible
+            && (handoff != nil || panel.occlusionState.contains(.visible))
     }
+
+    private var selectedCoat: CatCoat { pendingCoat ?? handoff?.coat ?? appearance.coat }
 
     private func refresh(at now: Milliseconds = FrameScheduler.now) {
         let visible = isPlayable
+        if !visible {
+            finishCatHandoff(at: now, applyPending: true)
+        } else if let handoff, now >= handoff.timeline.end {
+            finishCatHandoff(at: now)
+        }
         state.setVisible(visible, at: now)
         if visible && state.mode == .room {
             if now >= (nextWindowLight ?? 0) {
@@ -219,18 +231,54 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let update = state.update(at: now)
         scene.render(update.frame)
+        var handoffDeadline = handoff?.draw(at: now)
+        if visible, handoff == nil, let coat = pendingCoat {
+            if state.canHandOffCat(at: now) {
+                handoffDeadline = startCatHandoff(to: coat, at: now)
+            } else if update.deadline == nil {
+                finishCatHandoff(at: now, applyPending: true)
+            }
+        }
         let keepsakes = state.screenKeepsakes
         if savedScreenKeepsakes != keepsakes {
             defaults.set(keepsakes.drawing?.rawValue, forKey: "screenDrawing")
             defaults.set(keepsakes.paw, forKey: "screenPaw")
             savedScreenKeepsakes = keepsakes
         }
-        let next = min(update.deadline ?? .max, activitySampler.deadline ?? .max, nextWindowLight ?? .max)
+        let next = min(update.deadline ?? .max, activitySampler.deadline ?? .max, nextWindowLight ?? .max, handoffDeadline ?? .max)
         let leeway: Milliseconds
-        if update.deadline == next { leeway = update.leeway }
+        if handoffDeadline == next { leeway = 3 }
+        else if update.deadline == next { leeway = update.leeway }
         else if activitySampler.deadline == next { leeway = 30 }
         else { leeway = 120 }
         scheduler.arm(next == .max ? nil : next, leeway: leeway)
+    }
+
+    private func startCatHandoff(to coat: CatCoat, at now: Milliseconds) -> Milliseconds? {
+        guard let animation = CatHandoffWindow(over: panel, scene: scene, mode: state.mode, coat: coat) else {
+            finishCatHandoff(at: now, applyPending: true)
+            return nil
+        }
+        pendingCoat = nil
+        handoff = animation
+        state.setCatHandoff(true, at: now)
+        let deadline = animation.draw(at: now)
+        scene.hideResident(true)
+        animation.order(.above, relativeTo: panel.windowNumber)
+        return deadline
+    }
+
+    private func finishCatHandoff(at now: Milliseconds, applyPending: Bool = false) {
+        let animation = handoff
+        let coat = (applyPending ? pendingCoat : nil) ?? animation?.coat
+        if applyPending { pendingCoat = nil }
+        guard let coat else { return }
+        handoff = nil
+        state.setCatHandoff(false, at: now)
+        appearance.coat = coat
+        scene.applyAppearance(appearance, artwork: animation?.coat == coat ? animation?.artwork : nil)
+        scene.hideResident(false)
+        animation?.orderOut(nil)
     }
 
     private func perform(_ action: SceneAction) {
@@ -242,7 +290,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func dragChanged(_ dragging: Bool) {
         let now = FrameScheduler.now
-        if !dragging {
+        if dragging {
+            finishCatHandoff(at: now, applyPending: true)
+        } else {
             savePlacement()
             placeWindow()
         }
@@ -294,9 +344,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         inputItem.state = followsInput ? .on : .off
         passItem.state = panel.ignoresMouseEvents ? .on : .off
         visibilityItem.title = requestedVisible ? "隐藏" : "显示"
-        feedItem.isEnabled = isPlayable
+        feedItem.isEnabled = isPlayable && handoff == nil
         preferences?.sync(quiet: state.quiet, followsInput: followsInput, passesMouse: panel.ignoresMouseEvents,
-                          size: roomScale, appearance: appearance)
+                          size: roomScale, appearance: RoomAppearance(window: appearance.window, coat: selectedCoat))
     }
 
     @objc private func showPreferences() {
@@ -326,9 +376,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             defaults.set(value.rawValue, forKey: "windowScene")
             scene.applyAppearance(appearance)
         case .coat(let value):
-            appearance.coat = value
+            guard value != selectedCoat else { return }
+            pendingCoat = value == (handoff?.coat ?? appearance.coat) ? nil : value
             defaults.set(value.rawValue, forKey: "catCoat")
-            scene.applyAppearance(appearance)
+            refresh()
+            updateMenu()
         case .quiet(let value): setQuiet(value)
         case .follow(let value): setInput(value)
         case .passThrough(let value): setPassThrough(value)
@@ -338,6 +390,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func toggleMode() {
         scene.cancelPress()
         let now = FrameScheduler.now
+        finishCatHandoff(at: now, applyPending: true)
         state.setMode(state.mode == .cat ? .room : .cat, at: now)
         defaults.set(state.mode == .cat, forKey: "compactMode")
         placeWindow()
@@ -410,8 +463,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let screen = restoredScreen ?? primary
         let visible = screen.visibleFrame
-        let scale = state.mode == .room ? roomScale : .standard
-        let size = scale.fit(canvas: state.mode.canvas, in: visible.size)
+        let size = roomScale.fit(canvas: state.mode.canvas, in: visible.size)
         let desired: CGPoint
         if restoredScreen != nil, let placement {
             desired = CGPoint(
@@ -423,7 +475,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let origin = clamped(desired, size: size, to: screen)
         let rect = CGRect(origin: origin, size: size)
-        if panel.frame != rect { panel.setFrame(rect, display: true) }
+        if panel.frame != rect {
+            finishCatHandoff(at: FrameScheduler.now, applyPending: true)
+            panel.setFrame(rect, display: true)
+        }
     }
 
     private func savePlacement() {

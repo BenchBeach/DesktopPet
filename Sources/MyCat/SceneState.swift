@@ -24,7 +24,7 @@ enum CatPose: Hashable {
     case pet(Int), eat(Int), defensive(Int)
     case nap, wake, stretch, rise, step(Int), crouch, leap, land, bat
     case wash(Int), knead(Int), gaze(Int), shake(Int)
-    case rub(Int), hunt(Int), mouth(Int)
+    case rub(Int), hunt(Int), mouth(Int), scratch(Int), wrestle(Int)
     case between(CatTransition)
 }
 
@@ -102,6 +102,7 @@ struct SceneState {
     private(set) var quiet: Bool
     private var visible = false
     private var dragging = false
+    private var handingOffCat = false
     private var screenWork: ScreenWork
 
     private var nextBlink: Milliseconds = 0
@@ -174,18 +175,27 @@ struct SceneState {
         }
     }
 
+    func canHandOffCat(at now: Milliseconds) -> Bool {
+        visible && !dragging && !handingOffCat && story == nil && catMotion == nil && routine.frame(at: now).canInterrupt
+    }
+
+    mutating func setCatHandoff(_ active: Bool, at now: Milliseconds) {
+        handingOffCat = active
+        if active { _ = routine.advance(at: now, paused: true) }
+    }
+
     mutating func perform(_ action: SceneAction, at now: Milliseconds) {
         guard visible else { return }
         expireClips(at: now)
 
         switch action {
         case .pet, .feed:
-            guard story == nil, !dragging, routine.frame(at: now).canInterrupt else { return }
+            guard !handingOffCat, story == nil, !dragging, routine.frame(at: now).canInterrupt else { return }
             guard catMotion == nil else { return }
             blink = nil
             catMotion = Clip(action: action, start: now, count: action == .pet ? 8 : 16, step: 100)
         case .glass:
-            guard mode == .room, story == nil else { return }
+            guard mode == .room, !handingOffCat, story == nil else { return }
             pressGlass(at: now)
         case .monitor:
             guard mode == .room else { return }
@@ -193,11 +203,11 @@ struct SceneState {
             lastDeskAction = now
             computerIdle = false
         case .yarn:
-            guard mode == .room, story == nil else { return }
+            guard mode == .room, !handingOffCat, story == nil else { return }
             if yarnRoll == nil { yarnRoll = Clip(action: (), start: now, count: 18, step: 36) }
             routine.inviteToPlay()
         case .plush:
-            guard story == nil, !dragging else { return }
+            guard !handingOffCat, story == nil, !dragging else { return }
             routine.inviteToPlush(at: now)
         case .prop(let prop):
             guard mode == .room, story == nil else { return }
@@ -277,7 +287,7 @@ struct SceneState {
         let daylight = inRoom ? (windowLight.blend < 0.5 ? windowLight.earlier : windowLight.later) : .dusk
         let typing = manualTyping.frame(at: now) ?? desktopTyping.frame(at: now)
         let mouse = mouseMotion.frame(at: now)
-        let paused = !visible || (quiet && !routine.invitedToPlay) || (!inRoom && dragging)
+        let paused = !visible || handingOffCat || (quiet && !routine.invitedToPlay) || (!inRoom && dragging)
             || ((story != nil || catMotion != nil) && routine.frame(at: now).canInterrupt)
         if inRoom, !paused, !quiet, story == nil, catMotion == nil, deskMotion == nil, mouse == nil, typing == nil,
            let keyboardVisitAt, now >= keyboardVisitAt, routine.visitKeyboard(at: now, daylight: daylight) {
@@ -287,7 +297,7 @@ struct SceneState {
         let routineUpdate = routine.advance(at: now, paused: paused, daylight: daylight)
         let currentCat = routineUpdate.frame
         if visible && !quiet && story == nil {
-            startAmbientActions(at: now, quietCat: currentCat.pose != .sit)
+            startAmbientActions(at: now, quietCat: handingOffCat || currentCat.pose != .sit)
         }
 
         let storyFrame = story?.index(at: now)
@@ -295,7 +305,7 @@ struct SceneState {
         let cat = catPose(at: now, routine: currentCat, storyFrame: alarm)
         let crossing = currentCat.keyboardPass
         if crossing == nil { keyboardPawPrinted = false }
-        let catAtKeyboard = visible && !quiet && storyFrame == nil && catMotion == nil ? crossing : nil
+        let catAtKeyboard = visible && !quiet && !handingOffCat && storyFrame == nil && catMotion == nil ? crossing : nil
         if catAtKeyboard?.pawDown == true && !keyboardPawPrinted {
             screenWork.printPaw(at: now)
             keyboardPawPrinted = true
@@ -310,7 +320,7 @@ struct SceneState {
                                       props: props.frames, typing: typing, mouse: mouse,
                                       monitor: monitor.screen, screenSky: monitor.sky, crossing: catAtKeyboard) : nil
         let placement = catPlacement(currentCat.placement, alarmFrame: alarm)
-        let sleepEffect = catMotion == nil && alarm == nil && visible && !quiet && (inRoom || !dragging)
+        let sleepEffect = !handingOffCat && catMotion == nil && alarm == nil && visible && !quiet && (inRoom || !dragging)
             ? currentCat.sleepEffect : nil
         let frame = SceneFrame(cat: cat, catPlacement: placement, plush: currentCat.plush ?? routine.restingPlush,
                                sleepEffect: sleepEffect, room: room)
@@ -347,7 +357,7 @@ struct SceneState {
         schedule(props.next, urgent: true)
 
         if !quiet && story == nil {
-            if !dragging && currentCat.pose == .sit { schedule(nextBlink) }
+            if !dragging && !handingOffCat && currentCat.pose == .sit { schedule(nextBlink) }
             if inRoom {
                 schedule(nextStretch)
                 schedule(nextAirplane)
@@ -382,6 +392,7 @@ struct SceneState {
 
     private mutating func resetTransients(at now: Milliseconds) {
         dragging = false
+        handingOffCat = false
         story = nil
         catMotion = nil
         deskMotion = nil

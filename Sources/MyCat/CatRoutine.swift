@@ -74,13 +74,13 @@ struct CatRoutine {
     }
 
     private enum Habit {
-        case nap, stretch, wash, knead, look, explore, play, returnToCushion, visitKeyboard
+        case nap, stretch, wash, scratch, knead, look, explore, play, returnToCushion, visitKeyboard
         case rubLeg, playPlush
     }
 
     private enum Motion {
         case nap(Milliseconds, bubble: Bool), watchPlush(Milliseconds, facingLeft: Bool)
-        case rouse, stretch, wash, knead, look, walk, jump, play, crossKeyboard
+        case rouse, stretch, wash, scratch, knead, look, walk, jump, play, crossKeyboard
         case rub, pursue(PlushChase)
     }
 
@@ -101,6 +101,7 @@ struct CatRoutine {
             case .rouse: 470
             case .stretch: 1_600
             case .wash: 3_080
+            case .scratch: Milliseconds(CatRoutine.scratchFrames.count) * CatRoutine.scratchFrameDuration
             case .knead: 3_520
             case .look: 3_900
             case .walk:
@@ -109,7 +110,7 @@ struct CatRoutine {
             case .play: 4_200
             case .crossKeyboard: 1_550
             case .rub: 2_220
-            case .pursue: PlushChase.duration
+            case .pursue(let chase): chase.duration
             }
         }
 
@@ -138,6 +139,8 @@ struct CatRoutine {
     private let secondContact: Milliseconds = 2_420
     private let rollDuration: Milliseconds = 760
     private static let washFrames = [2, 0, 0, 1, 1, 2, 0, 1, 1, 2, 0, 1, 2, 2]
+    private static let scratchFrames = [0, 0, 2, 1, 2, 1, 2, 1, 2, 0, 1, 2, 1, 2, 1, 0, 3, 3]
+    private static let scratchFrameDuration: Milliseconds = 115
     private static let kneadFrames = [1, 0, 0, 1, 2, 2, 1, 0, 1, 2, 2, 1, 0, 1, 2, 1]
 
     private let chooseIndex: (Int) -> Int
@@ -158,6 +161,7 @@ struct CatRoutine {
     private var toss: PlushToss?
     private var rubbedLeg = false
     private var playedWithPlush = false
+    private var nextPlushPlay = PlushChase.Play.carry
     var invitedToPlay: Bool { invitation != nil || manualPlay }
     private var floorY: CGFloat { mode == .cat ? CompactLayout.floorY : PlushToy.floorY }
     var restingPlush: PlushToy {
@@ -248,6 +252,7 @@ struct CatRoutine {
             if case .pursue(let chase) = beat.motion {
                 toyX = chase.finalToy
                 playedWithPlush = true
+                nextPlushPlay = chase.play == .carry ? .wrestle : .carry
             }
             startedAt += beat.duration
             spot = beat.to
@@ -295,19 +300,19 @@ struct CatRoutine {
             if recent.isEmpty { return .stretch }
             if lastNapSpot == nil { return .nap }
             if !playedWithPlush { return .playPlush }
-            weights = [(.nap, 4), (.wash, 5), (.stretch, 3), (.explore, 5), (.playPlush, 5)]
+            weights = [(.nap, 4), (.wash, 5), (.scratch, 4), (.stretch, 3), (.explore, 5), (.playPlush, 5)]
         } else {
             if !spot.atDesk && !spot.onFloor && lastNapSpot == nil { return .nap }
             if !rubbedLeg { return .rubLeg }
             if spot.onFloor && !playedWithPlush { return .playPlush }
             if spot.onFloor {
-                weights = [(.returnToCushion, 7), (.playPlush, 5), (.explore, 4), (.rubLeg, 3), (.wash, 2)]
+                weights = [(.returnToCushion, 7), (.playPlush, 5), (.explore, 4), (.rubLeg, 3), (.wash, 2), (.scratch, 3)]
             } else if spot.atDesk {
                 weights = [(.returnToCushion, 6), (.explore, 3), (.play, 4), (.wash, 3), (.stretch, 2), (.rubLeg, 2)]
             } else {
                 weights = [(.nap, daylight == .night ? 7 : 3), (.knead, 4), (.wash, 4),
                            (.look, daylight == .dusk ? 6 : 4), (.stretch, 4), (.explore, daylight == .night ? 3 : 6),
-                           (.rubLeg, 3)]
+                           (.rubLeg, 3), (.scratch, 4)]
             }
         }
         let eligible = weights.filter { !recent.contains($0.0) }
@@ -355,9 +360,11 @@ struct CatRoutine {
             append(.nap(duration, bubble: bubble))
             append(.rouse)
             if mode == .cat { append(.stretch) }
+            if firstNap { append(.scratch) }
             lastNapSpot = target
         case .stretch: append(.stretch)
         case .wash: append(.wash)
+        case .scratch: append(.scratch)
         case .knead:
             if let pillow {
                 if waking { append(.rouse) }
@@ -399,8 +406,8 @@ struct CatRoutine {
             let compact = mode == .cat
             let chase = compact
                 ? PlushChase(origin: toyX, destination: CompactLayout.otherToyPosition(from: toyX),
-                             floorY: floorY, catScale: CompactLayout.catScale)
-                : PlushChase(origin: toyX)
+                             floorY: floorY, catScale: CompactLayout.catScale, play: nextPlushPlay)
+                : PlushChase(origin: toyX, play: nextPlushPlay)
             let approach = compact ? Spot.compact(chase.startPaws) : Spot.floor(chase.startPaws)
             if (plan.last?.to ?? spot) != approach { append(.walk, to: approach) }
             if compact {
@@ -449,6 +456,12 @@ struct CatRoutine {
             return CatRoutineFrame(pose: pose, placement: placement)
         case .wash:
             return CatRoutineFrame(pose: .wash(Self.washFrames[Int(elapsed / 220)]), placement: beat.placement)
+        case .scratch:
+            let tile = Self.scratchFrames[Int(elapsed / Self.scratchFrameDuration)]
+            var placement = beat.placement
+            placement.tilt = tile == 1 ? -0.025 : 0
+            placement.stretch.height = tile == 1 ? 0.984 : 1
+            return CatRoutineFrame(pose: .scratch(tile), placement: placement)
         case .knead:
             return CatRoutineFrame(pose: .knead(Self.kneadFrames[Int(elapsed / 220)]), placement: beat.placement)
         case .look:
@@ -593,6 +606,9 @@ struct CatRoutine {
             return min(beat.duration, elapsed + 40)
         case .wash, .knead:
             return min(beat.duration, (elapsed / 220 + 1) * 220)
+        case .scratch:
+            let step = Self.scratchFrameDuration
+            return min(beat.duration, (elapsed / step + 1) * step)
         case .look:
             return ([380, 960, 3_140, 3_620] as [Milliseconds]).first { $0 > elapsed } ?? beat.duration
         case .walk, .crossKeyboard: return min(beat.duration, elapsed + 35)

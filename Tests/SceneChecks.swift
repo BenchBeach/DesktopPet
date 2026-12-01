@@ -10,6 +10,7 @@ enum SceneChecks {
         ambientAndVisibility()
         catLifeAndPlane()
         compactCatLife()
+        catHandoff()
         desktopReflection()
         mouseHand()
         screenProjects()
@@ -17,6 +18,7 @@ enum SceneChecks {
         quietAndProps()
         invitingTheCat()
         floorToy()
+        alternatingPlushPlay()
         roomProps()
         timeOfDay()
         artAndLayout()
@@ -153,6 +155,7 @@ enum SceneChecks {
             now = next
         }
         expect(poses.contains(.nap) && sleepEffects == [.bubble, .burst] && stretchedAfterSleep)
+        expect(poses.contains(.scratch(1)) && poses.contains(.scratch(2)))
         expect(poses.contains(.step(1)) && poses.contains(.hunt(1)) && carriedToy)
 
         var quiet = SceneState(mode: .cat, quiet: true)
@@ -183,6 +186,64 @@ enum SceneChecks {
         expect(quiet.update(at: 8_100).frame.cat == .pet(0))
         quiet.setVisible(false, at: 8_200)
         expect(quiet.update(at: 8_200).deadline == nil)
+    }
+
+    private static func catHandoff() {
+        let width: CGFloat = 1_440
+        for x: CGFloat in [24, 150, 730, 1_410] {
+            let home = CatSpriteFrame(pose: .sit, placement: CatPlacement(paws: CGPoint(x: x, y: 73), scale: 1.8))
+            let handoff = CatHandoff(start: 100, home: home, displayWidth: width)
+            let start = handoff.frame(at: 100)!
+            expect(start.outgoing == home && start.outgoingOpacity == 1 && start.incomingOpacity == 0)
+            expect(handoff.end - handoff.start < 2_600)
+            expect(handoff.horizontalBounds.upperBound - handoff.horizontalBounds.lowerBound < 140 * home.placement.scale)
+
+            var faceoff: CatHandoff.Frame?
+            var firstRetreatStep: CatHandoff.Frame?
+            var entrySteps: [Int] = []
+            var retreatSteps: [Int] = []
+            for t in stride(from: handoff.start, to: handoff.end, by: 28) {
+                let frame = handoff.frame(at: t)!
+                if frame.outgoing.pose == .defensive(3), frame.incoming.pose == .defensive(3) {
+                    expect(frame.outgoing.placement.facingLeft != frame.incoming.placement.facingLeft)
+                    expect(frame.outgoing.placement.paws.y == frame.incoming.placement.paws.y)
+                    expect(abs(frame.outgoing.placement.paws.x - frame.incoming.placement.paws.x) < 46 * home.placement.scale)
+                    expect(frame.outgoingOpacity == 1 && frame.incomingOpacity == 1)
+                    if faceoff == nil { faceoff = frame }
+                }
+                if faceoff == nil, case let .step(index) = frame.incoming.pose, entrySteps.last != index {
+                    entrySteps.append(index)
+                }
+                if faceoff != nil, frame.outgoingOpacity > 0, case let .step(index) = frame.outgoing.pose {
+                    if firstRetreatStep == nil { firstRetreatStep = frame }
+                    if retreatSteps.last != index { retreatSteps.append(index) }
+                }
+            }
+            expect(faceoff != nil && firstRetreatStep != nil)
+            expect(entrySteps == [0, 1, 2, 3] && retreatSteps == [3, 2, 1, 0])
+            let entryDistance = abs(start.incoming.placement.paws.x - faceoff!.incoming.placement.paws.x)
+            expect(entryDistance > 15 * home.placement.scale && entryDistance <= 21 * home.placement.scale)
+
+            let backingAway = firstRetreatStep!.outgoing.placement
+            let finished = handoff.frame(at: handoff.end - 1)!
+            let endX = finished.outgoing.placement.paws.x
+            let delta = endX - backingAway.paws.x
+            expect(abs(delta) > 15 * home.placement.scale && abs(delta) <= 21 * home.placement.scale)
+            expect(backingAway.facingLeft == (delta > 0) && finished.outgoing.placement.facingLeft == backingAway.facingLeft)
+            expect(handoff.horizontalBounds.contains(endX) && finished.outgoingOpacity == 0)
+            expect(finished.incoming == home && handoff.frame(at: handoff.end) == nil)
+        }
+
+        var state = SceneState(mode: .cat, quiet: false)
+        state.setVisible(true, at: 0)
+        let before = state.update(at: 500)
+        expect(state.canHandOffCat(at: 500))
+        state.setCatHandoff(true, at: 500)
+        state.perform(.plush, at: 1_000)
+        let waiting = state.update(at: 3_500)
+        expect(waiting.frame == before.frame && waiting.deadline == nil)
+        state.setCatHandoff(false, at: 3_500)
+        expect(state.update(at: 3_500).deadline == 4_800)
     }
 
     private static func desktopReflection() {
@@ -306,6 +367,38 @@ enum SceneChecks {
         let settled = state.update(at: 8_000)
         expect(held && released && settled.deadline == nil)
         expect(settled.frame.plush.center.y == toy.center.y)
+    }
+
+    private static func alternatingPlushPlay() {
+        for mode in [SceneMode.cat, .room] {
+            var state = SceneState(mode: mode, quiet: true)
+            state.setVisible(true, at: 0)
+            var now: Milliseconds = 100
+            for round in 0..<3 {
+                state.perform(.plush, at: now)
+                let limit = now + 12_000
+                var poses: Set<CatPose> = []
+                var grip: CGPoint?
+                var movedAfterRelease = false
+                while true {
+                    let update = state.update(at: now)
+                    let toy = update.frame.plush
+                    poses.insert(update.frame.cat)
+                    if toy.behindPaws && toy.held { grip = toy.center }
+                    if let grip, !toy.held, abs(toy.center.x - grip.x) > 5 { movedAfterRelease = true }
+                    guard let deadline = update.deadline else { break }
+                    expect(deadline > now && deadline <= limit)
+                    now = deadline
+                }
+                if round == 1 {
+                    expect(poses.isSuperset(of: [.wrestle(1), .wrestle(2), .wrestle(3)]))
+                    expect(grip != nil && movedAfterRelease && !poses.contains(.mouth(1)))
+                } else {
+                    expect(poses.contains(.mouth(1)) && !poses.contains(.wrestle(2)))
+                }
+                now += 100
+            }
+        }
     }
 
     private static func roomProps() {
@@ -471,6 +564,7 @@ enum SceneChecks {
         let life = Artwork.catLifeAtlas()
         expect(life.tiles[.wash(1)] != nil && life.tiles[.knead(2)] != nil && life.tiles[.gaze(2)] != nil)
         expect(life.tiles[.rub(1)] != nil && life.tiles[.hunt(1)] != nil && life.tiles[.mouth(2)] != nil)
+        expect((0..<4).allSatisfy { life.tiles[.scratch($0)] != nil && life.tiles[.wrestle($0)] != nil })
         expect(atlas.tiles[.nap] != nil && atlas.tiles[.shake(1)] != nil)
         let window = WindowArtwork(background: backdrop)
         expect(window.phases.count == WindowPhase.allCases.count)
@@ -516,7 +610,8 @@ enum SceneChecks {
         expect(alpha(in: scenes[2].skyMask, x: 65, y: 54) == 255)
         let coats = [
             (Artwork.catAtlas(), Artwork.catAtlas(coat: .brownTabby), [CatPose.sit, .nap, .defensive(3)]),
-            (Artwork.catLifeAtlas(), Artwork.catLifeAtlas(coat: .brownTabby), [CatPose.step(1), .wash(1), .mouth(1)]),
+            (Artwork.catLifeAtlas(), Artwork.catLifeAtlas(coat: .brownTabby),
+             [CatPose.step(1), .wash(1), .mouth(1), .scratch(1), .wrestle(2)]),
         ]
         for (orange, tabby, poses) in coats {
             expect(orange.tiles == tabby.tiles)

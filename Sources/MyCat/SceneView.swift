@@ -16,6 +16,44 @@ private func layerRect(_ rect: CGRect, height: CGFloat) -> CGRect {
 }
 
 @MainActor
+final class CatSpriteLayer {
+    let layer = makeLayer()
+    var artwork: CatArtwork {
+        didSet {
+            previous = nil
+            usesLifeAtlas = nil
+        }
+    }
+    private var previous: CatSpriteFrame?
+    private var usesLifeAtlas: Bool?
+
+    init(artwork: CatArtwork) {
+        self.artwork = artwork
+        layer.anchorPoint = CGPoint(x: 0.5, y: 5.0 / 48)
+    }
+
+    func render(_ frame: CatSpriteFrame, height: CGFloat) {
+        let placement = frame.placement
+        let size = placement.frame.size
+        if layer.bounds.size != size { layer.bounds = CGRect(origin: .zero, size: size) }
+        let position = CGPoint(x: placement.paws.x, y: height - placement.paws.y)
+        if layer.position != position { layer.position = position }
+        if placement.facingLeft != previous?.placement.facingLeft || placement.tilt != previous?.placement.tilt {
+            let direction = CGAffineTransform(scaleX: placement.facingLeft ? -1 : 1, y: 1)
+            layer.setAffineTransform(direction.rotated(by: placement.tilt))
+        }
+        if frame.pose != previous?.pose {
+            let usesLife = artwork.base.tiles[frame.pose] == nil
+            let atlas = usesLife ? artwork.life : artwork.base
+            if usesLifeAtlas != usesLife { layer.contents = atlas.image }
+            layer.contentsRect = atlas.textureRect(for: frame.pose)
+            usesLifeAtlas = usesLife
+        }
+        previous = frame
+    }
+}
+
+@MainActor
 private final class RoomLayers {
     let root = CALayer()
     private let atlas = Artwork.roomAtlas()
@@ -173,7 +211,11 @@ private final class RoomLayers {
         }
     }
 
-    func placeCatShadow(_ placement: CatPlacement) {
+    func placeCatShadow(_ placement: CatPlacement?) {
+        guard let placement else {
+            deskShadow.isHidden = true
+            return
+        }
         let paws = placement.paws
         if placement.scale < 0.82, paws.y >= 96 {
             let height = max(0, PlushToy.floorY - paws.y)
@@ -300,9 +342,7 @@ final class SceneView: NSView {
     var onContextMenu: ((NSEvent) -> Void)?
     private let stage = CALayer()
     private var roomAppearance: RoomAppearance
-    private var catAtlas: Atlas<CatPose>
-    private var catLife: Atlas<CatPose>
-    private let cat = makeLayer()
+    private let cat: CatSpriteLayer
     private let plush = makeLayer(image: Artwork.plushMouse())
     private let sleepEffects = Artwork.sleepEffectAtlas()
     private let sleepEffect = makeLayer()
@@ -319,22 +359,27 @@ final class SceneView: NSView {
     private var press: Press?
 
     private var mode: SceneMode { room == nil ? .cat : .room }
+    var catArtwork: CatArtwork { cat.artwork }
+    var residentFrame: CatSpriteFrame? {
+        previousFrame.map { CatSpriteFrame(pose: $0.cat, placement: $0.catPlacement) }
+    }
 
     init(frame frameRect: NSRect, appearance: RoomAppearance) {
         roomAppearance = appearance
-        catAtlas = Artwork.catAtlas(coat: appearance.coat)
-        catLife = Artwork.catLifeAtlas(coat: appearance.coat)
+        cat = CatSpriteLayer(artwork: CatArtwork(coat: appearance.coat))
         super.init(frame: frameRect)
         wantsLayer = true
         stage.anchorPoint = .zero
         layer?.addSublayer(stage)
-        cat.contents = catAtlas.image
-        stage.addSublayer(cat)
+        cat.layer.zPosition = 2
+        stage.addSublayer(cat.layer)
         plush.isHidden = true
+        plush.zPosition = 3
         plush.bounds = CGRect(origin: .zero, size: PlushToy.size)
         stage.addSublayer(plush)
         sleepEffect.contents = sleepEffects.image
         sleepEffect.isHidden = true
+        sleepEffect.zPosition = 4
         stage.addSublayer(sleepEffect)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -357,20 +402,29 @@ final class SceneView: NSView {
         CATransaction.commit()
     }
 
-    func applyAppearance(_ appearance: RoomAppearance) {
+    func applyAppearance(_ appearance: RoomAppearance, artwork: CatArtwork? = nil) {
         guard roomAppearance != appearance else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if roomAppearance.window != appearance.window { room?.setWindowScene(appearance.window) }
         if roomAppearance.coat != appearance.coat {
-            catAtlas = Artwork.catAtlas(coat: appearance.coat)
-            catLife = Artwork.catLifeAtlas(coat: appearance.coat)
+            cat.artwork = artwork ?? CatArtwork(coat: appearance.coat)
         }
         roomAppearance = appearance
         if let frame = previousFrame {
             previousFrame = nil
             render(frame)
         }
+        CATransaction.commit()
+    }
+
+    func hideResident(_ hidden: Bool) {
+        guard cat.layer.isHidden != hidden else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        cat.layer.isHidden = hidden
+        sleepEffect.isHidden = hidden || previousFrame?.sleepEffect == nil
+        room?.placeCatShadow(hidden ? nil : previousFrame?.catPlacement)
         CATransaction.commit()
     }
 
@@ -381,12 +435,12 @@ final class SceneView: NSView {
         if let roomFrame = frame.room {
             if room == nil {
                 let newRoom = RoomLayers(windowScene: roomAppearance.window)
-                stage.insertSublayer(newRoom.root, below: cat)
+                stage.insertSublayer(newRoom.root, below: cat.layer)
                 room = newRoom
                 fitStage()
             }
             if frame.room != previousFrame?.room { room?.render(roomFrame) }
-            if frame.catPlacement != previousFrame?.catPlacement { room?.placeCatShadow(frame.catPlacement) }
+            if !cat.layer.isHidden, frame.catPlacement != previousFrame?.catPlacement { room?.placeCatShadow(frame.catPlacement) }
             if frame.plush != previousFrame?.plush { room?.placePlushShadow(frame.plush) }
         } else if let room {
             room.root.removeFromSuperlayer()
@@ -395,32 +449,16 @@ final class SceneView: NSView {
         }
 
         let placement = frame.catPlacement
-        let size = placement.frame.size
-        if cat.bounds.size != size { cat.bounds = CGRect(origin: .zero, size: size) }
-        let anchor = CGPoint(x: 0.5, y: 5.0 / 48)
-        if cat.anchorPoint != anchor { cat.anchorPoint = anchor }
-        let point = placement.paws
-        let position = CGPoint(x: point.x, y: mode.canvas.height - point.y)
-        if cat.position != position { cat.position = position }
-        if placement.facingLeft != previousFrame?.catPlacement.facingLeft || placement.tilt != previousFrame?.catPlacement.tilt {
-            let orientation = CGAffineTransform(scaleX: placement.facingLeft ? -1 : 1, y: 1)
-            cat.setAffineTransform(orientation.rotated(by: placement.tilt))
-        }
-        if frame.cat != previousFrame?.cat {
-            let usesLifeAtlas = catAtlas.tiles[frame.cat] == nil
-            let atlas = usesLifeAtlas ? catLife : catAtlas
-            let oldAtlas = previousFrame.map { catAtlas.tiles[$0.cat] == nil }
-            if oldAtlas != usesLifeAtlas { cat.contents = atlas.image }
-            cat.contentsRect = atlas.textureRect(for: frame.cat)
-        }
+        cat.render(CatSpriteFrame(pose: frame.cat, placement: placement), height: mode.canvas.height)
         if frame.plush != previousFrame?.plush {
             let toy = frame.plush
             plush.position = CGPoint(x: toy.center.x, y: mode.canvas.height - toy.center.y)
+            plush.zPosition = toy.behindPaws ? 1 : 3
             let pose = CGAffineTransform(rotationAngle: toy.angle).scaledBy(x: toy.facingLeft ? -1 : 1, y: 1)
             plush.setAffineTransform(pose)
             plush.isHidden = false
         }
-        if let effect = frame.sleepEffect {
+        if !cat.layer.isHidden, let effect = frame.sleepEffect {
             sleepEffect.setAffineTransform(CGAffineTransform(scaleX: placement.facingLeft ? -1 : 1, y: 1))
             sleepEffect.frame = layerRect(effect.frame, height: mode.canvas.height)
             sleepEffect.contentsRect = sleepEffects.textureRect(for: effect.kind)

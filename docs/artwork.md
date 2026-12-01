@@ -11,8 +11,21 @@
 | [CatLife.png](../support/Art/CatLife.png) | 睡醒伸展、四步步态、起跳落地和拨毛线球 |
 | [CatHabits.png](../support/Art/CatHabits.png) | 九帧舔爪洗脸、交替踩奶和抬头看窗 |
 | [CatFloor.png](../support/Art/CatFloor.png) | 九帧蹭腿、扑玩偶和叼咬 |
+| [CatPlay.png](../support/Art/CatPlay.png) | 八帧后腿挠耳后、抱玩偶和侧躺蹬腿 |
 | [WindowCity.png](../support/Art/WindowCity.png) | 繁华都市，远处楼群和穿过街区的车流灯带 |
 | [WindowFields.png](../support/Art/WindowFields.png) | 乡村田园，农舍、田埂和远山 |
+
+## 后腿挠痒和布老鼠打闹
+
+使用内置图像生成工具，以 `CatLife.png` 为角色和像素画风参考。将两行动作对齐足底，用面积采样缩放并保留透明度，打包成 384 × 192 px 的 `CatPlay.png`。上排是四个挠耳后姿势，下排是抓住、侧躺和蹬腿姿势。布老鼠由应用单独绘制，抱着时藏在前爪下方。
+
+```
+Use case: identity-preserve.
+Asset type: one production-ready transparent pixel-art sprite sheet, eight full-body poses for the same cozy desktop pet. Input image 1 is the current orange tabby animation sheet, supplied only as the character, pixel-art, and palette reference. Make a separate NEW landscape sheet with four equal columns and two equal rows. Preserve the same small ginger tabby, copper-orange fur, dark russet stripes, cream muzzle and chest, green-amber eyes, thick striped tail, body proportions, three-quarter side view facing RIGHT, cozy warm shading and crisp hand-pixelled texture. Make the character immediately recognizable as the reference. All eight sprites use the same scale with feet or the lowest grounded flank on a shared baseline within each cell. Center each body horizontally with generous clear gutters. Leave each entire cat visible, including tails and toes.
+Top row from left to right, a continuous slow seated ear-scratching cycle. 1: seated on its haunches, tilts its head slightly toward its near shoulder as it lifts the near hind foot halfway from the floor. 2: same planted front paws and hips, eyes pleasantly squinted with the near hind toe pads tapping just behind the visible ear. 3: same silhouette and anchor, raised hind paw pulls a little down and away from the ear ready for the next tap. 4: near hind paw lowers back by its hip, head lifts partway in a relaxed finish. Make the bend of the hock and the fact that the scratching foot is a HIND paw clear. Keep just one lifted hind paw, both front paws stay grounded.
+Bottom row from left to right, a continuous plush-toy wrestling cycle. 1: quick near-ground gathering pose with both forepaws curved toward an imaginary small object in front of its chest. 2: same cat has gently flopped onto its side with its head still to the right and hips to the left, forepaws curled around a small EMPTY pocket below its chest, knees tucked, tail lying left. 3: same side-lying body, head, chest, tail and front paw anchors, one hind leg distinctly extends toward the empty pocket in a soft cat bunny kick, the other hind leg tucked. 4: same side-lying cat retracts the first hind leg while the other extends a little, playful loose eyes and paws. Preserve the small transparent unoccupied pocket between the forepaws and hind feet on all three side-lying cells because a tiny separate plush prop will be composited there in the app.
+True transparent RGBA outside the cats and between cells. No toy drawn anywhere, no floor, room, cast shadow, vignette, outlined tile backgrounds, gridlines, labels, text, or additional animals. Crisp clustered game pixels and coherent frames that stay readable when each tile is downsampled to 96 by 96 pixels. Exactly eight distinct cats, one per cell in the ordered four-by-two grid.
+```
 
 ## 可切换窗景
 

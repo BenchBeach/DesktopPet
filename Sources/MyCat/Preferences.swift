@@ -7,7 +7,7 @@ enum RoomScale: Int, CaseIterable {
 
     var title: String {
         switch self {
-        case .small: "紧凑"
+        case .small: "小"
         case .standard: "标准"
         case .large: "大"
         }
@@ -74,7 +74,7 @@ final class PreferencesController: NSWindowController {
             guide,
             option("窗外景色", control: windowControl, action: #selector(changeWindowScene)),
             option("猫咪外观", control: coatControl, action: #selector(changeCoat)),
-            option("小屋大小", control: sizeControl, action: #selector(changeSize)),
+            option("显示大小", control: sizeControl, action: #selector(changeSize)),
             option(followControl, detail: "人物和屏幕用本机的键鼠活动计数回应你的操作。"),
             option(quietControl, detail: "暂停自发动作和键鼠跟随，保留手动互动。"),
             option(passControl, detail: "让点击落在小屋下方，用菜单栏恢复互动。")
