@@ -66,9 +66,11 @@ MyCat 是一个住在 Mac 桌面上的像素小猫。可以把它的小屋展开
 
 ## 下载与安装
 
-需要 macOS 14 或更新版本。预编译包适用于搭载 Apple 芯片的 Mac。下载 `MyCat-v0.11.0-macos-arm64.zip`，解压后把 `MyCat.app` 拖到「应用程序」并打开。入口在菜单栏的猫耳图标。 [GitHub Releases](https://github.com/BenchBeach/DesktopPet/releases/latest)
+需要 macOS 14 或更新版本。预编译包适用于搭载 Apple 芯片的 Mac。下载 `MyCat-v0.12.0-macos-arm64.zip`，解压后把 `MyCat.app` 拖到「应用程序」并打开。入口在菜单栏的猫耳图标。 [GitHub Releases](https://github.com/BenchBeach/DesktopPet/releases/latest)
 
 预编译包使用 ad hoc 签名，首次打开时 macOS 可能要求手动确认。 [Apple 的应用开启说明](https://support.apple.com/zh-cn/102445)
+
+从 v0.12.0 起，MyCat 默认每天检查 GitHub 正式版并在后台下载更新。签名校验通过后，下次退出时会自动安装。点菜单栏猫耳图标里的「检查更新…」可以立即检查并选择安装重启。在「小屋设置」里可以关闭自动更新。v0.11.0 及更早的版本需要手动下载一次带更新器的版本。
 
 ## 快速上手
 
@@ -81,7 +83,7 @@ MyCat 是一个住在 Mac 桌面上的像素小猫。可以把它的小屋展开
 
 ## 隐私
 
-键鼠跟随是可选功能，只使用 macOS 提供的活动事件计数。光标打招呼只使用宠物窗口内的鼠标事件。窗景、外观、窗口位置、贴纸、爪印、最近的礼物、纸箱摆放和遇见邻居的日期保存在本机。应用可以离线运行。
+键鼠跟随是可选功能，只使用 macOS 提供的活动事件计数。光标打招呼只使用宠物窗口内的鼠标事件。窗景、外观、窗口位置、贴纸、爪印、最近的礼物、纸箱摆放和遇见邻居的日期保存在本机。应用可以离线运行。开启自动更新或手动检查时，MyCat 会连接 GitHub 获取更新清单和安装包。
 
 ## 从源码构建
 
@@ -95,5 +97,9 @@ open dist/MyCat.app
 ```
 
 运行 `./scripts/test.sh` 检查猫咪活动、键鼠反馈、窗景和彩蛋时序。用 `open dist/MyCat.app --args --cat` 可以直接进入小猫模式。
+
+### 发布可自动更新的版本
+
+在发布用 Mac 上递增 `support/Info.plist` 的版本号和构建号，运行 `./scripts/package-release.sh`。脚本用登录钥匙串中账户名为 `local.mycat.desktop` 的 Sparkle 私钥签署发布文件，再用应用内置的公钥验签。请备份该私钥，换机时通过 Sparkle 的 `generate_keys` 工具导入同一把密钥。把 `dist/appcast.xml` 和对应 ZIP 一起上传到同一份 GitHub Release 草稿，确认标签为 `v<版本号>` 后再发布为 Latest。日常从源码构建只需 `./scripts/build-app.sh`。
 
 [产品方案](docs/product-plan.md) · [技术架构](docs/technical-architecture.md) · [美术素材](docs/artwork.md)

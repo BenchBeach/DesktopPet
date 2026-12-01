@@ -12,7 +12,9 @@ trap 'rm -rf "$stage"' EXIT
 
 app="$stage/MyCat.app"
 destination="$project/dist/MyCat.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Art"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Art" "$app/Contents/Frameworks"
+ditto "$binary_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+cp "$project"/.build/artifacts/*/Sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE"
 install -m 755 "$binary_dir/MyCat" "$app/Contents/MacOS/MyCat"
 /usr/bin/strip -S "$app/Contents/MacOS/MyCat"
 cp support/Art/DuskRoom.png support/Art/Tabby.png support/Art/Person.png \
@@ -22,6 +24,8 @@ cp support/AppIcon.icns "$app/Contents/Resources/"
 cp support/Info.plist "$app/Contents/Info.plist"
 /usr/bin/plutil -lint "$app/Contents/Info.plist"
 /usr/bin/codesign --sign - --force --timestamp=none "$app"
+
+codesign --verify --strict --deep "$app"
 
 if [ -e "$destination" ]; then
     mv "$destination" "$stage/previous.app"

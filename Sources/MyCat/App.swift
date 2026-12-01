@@ -1,5 +1,6 @@
 import AppKit
 import ColorSync
+import Sparkle
 
 @MainActor
 private final class PetPanel: NSPanel {
@@ -47,6 +48,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var handoff: CatHandoffWindow?
     private var pendingCoat: CatCoat?
     private var preferences: PreferencesController?
+    private var updates: SPUStandardUpdaterController?
+    private let checkForUpdatesItem = NSMenuItem()
     private var placement: Placement?
     private var requestedVisible = true
     private var screensAwake = true
@@ -125,6 +128,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         scheduler.onFire = { [weak self] in self?.refresh() }
 
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            updates = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        }
         buildMenu()
         observeWorkspace()
         observePower()
@@ -361,6 +367,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(visibilityItem, "隐藏", action: #selector(toggleVisibility), to: menu)
         add(NSMenuItem(), "重置位置", action: #selector(resetPosition), to: menu)
         menu.addItem(.separator())
+        if let updates {
+            checkForUpdatesItem.title = "检查更新…"
+            checkForUpdatesItem.target = updates
+            checkForUpdatesItem.action = #selector(SPUStandardUpdaterController.checkForUpdates(_:))
+            menu.addItem(checkForUpdatesItem)
+        }
         let quit = NSMenuItem()
         add(quit, "退出 MyCat", action: #selector(quitApp), to: menu)
         quit.keyEquivalent = "q"
@@ -393,7 +405,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         workdayItem.title = state.visits.finishing ? "回到书桌" : "今天收工"
         if state.visits.returningToDesk { workdayItem.title = "正在回到书桌…" }
         workdayItem.isEnabled = canVisit && !state.visits.returningToDesk
-        preferences?.sync(quiet: state.quiet, followsInput: followsInput, passesMouse: panel.ignoresMouseEvents,
+        checkForUpdatesItem.isEnabled = updates?.updater.canCheckForUpdates == true
+        preferences?.sync(automaticUpdates: updates.map { $0.updater.automaticallyChecksForUpdates && $0.updater.automaticallyDownloadsUpdates },
+                          quiet: state.quiet, followsInput: followsInput, passesMouse: panel.ignoresMouseEvents,
                           size: roomScale, appearance: RoomAppearance(window: appearance.window, coat: selectedCoat))
     }
 
@@ -430,6 +444,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             pendingCoat = value == (handoff?.coat ?? appearance.coat) ? nil : value
             defaults.set(value.rawValue, forKey: "catCoat")
             refresh()
+            updateMenu()
+        case .automaticUpdates(let enabled):
+            guard let updater = updates?.updater else { return }
+            updater.automaticallyChecksForUpdates = enabled
+            updater.automaticallyDownloadsUpdates = enabled
             updateMenu()
         case .quiet(let value): setQuiet(value)
         case .follow(let value): setInput(value)

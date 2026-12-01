@@ -17,9 +17,21 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.11.0</string>
+    <string>0.12.0</string>
     <key>CFBundleVersion</key>
-    <string>13</string>
+    <string>14</string>
+    <key>SUFeedURL</key>
+    <string>https://github.com/BenchBeach/DesktopPet/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>PgUzP81QcUgRoBdMRBlY2bxoaH7g/usQks9F3ypcPGA=</string>
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
+    <key>SURequireSignedFeed</key>
+    <true/>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUAutomaticallyUpdate</key>
+    <true/>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

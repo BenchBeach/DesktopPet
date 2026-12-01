@@ -28,6 +28,7 @@ final class PreferencesController: NSWindowController {
         case quiet(Bool)
         case follow(Bool)
         case passThrough(Bool)
+        case automaticUpdates(Bool)
     }
 
     var onChange: ((Change) -> Void)?
@@ -44,9 +45,11 @@ final class PreferencesController: NSWindowController {
     private let quietControl = NSButton(checkboxWithTitle: "安静模式", target: nil, action: nil)
     private let passControl = NSButton(checkboxWithTitle: "鼠标穿透", target: nil, action: nil)
 
+    private let updateControl = NSButton(checkboxWithTitle: "自动更新 MyCat", target: nil, action: nil)
+
     init() {
         let panel = NSPanel(
-            contentRect: CGRect(x: 0, y: 0, width: 424, height: 394),
+            contentRect: CGRect(x: 0, y: 0, width: 424, height: 452),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         panel.title = "MyCat 设置"
@@ -59,7 +62,8 @@ final class PreferencesController: NSWindowController {
         for (button, action) in [
             (followControl, #selector(changeFollow)),
             (quietControl, #selector(changeQuiet)),
-            (passControl, #selector(changePassThrough))
+            (passControl, #selector(changePassThrough)),
+            (updateControl, #selector(changeUpdates))
         ] {
             button.target = self
             button.action = action
@@ -77,7 +81,8 @@ final class PreferencesController: NSWindowController {
             option("显示大小", control: sizeControl, action: #selector(changeSize)),
             option(followControl, detail: "人物和屏幕用本机的键鼠活动计数回应你的操作。"),
             option(quietControl, detail: "暂停自发动作和键鼠跟随，保留手动互动。"),
-            option(passControl, detail: "让点击落在小屋下方，用菜单栏恢复互动。")
+            option(passControl, detail: "让点击落在小屋下方，用菜单栏恢复互动。"),
+            option(updateControl, detail: "每天检查 GitHub 正式版，后台下载，退出时安装。")
         ])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -102,7 +107,9 @@ final class PreferencesController: NSWindowController {
         fatalError("PreferencesController is created programmatically")
     }
 
-    func sync(quiet: Bool, followsInput: Bool, passesMouse: Bool, size: RoomScale, appearance: RoomAppearance) {
+    func sync(automaticUpdates: Bool?, quiet: Bool, followsInput: Bool, passesMouse: Bool, size: RoomScale, appearance: RoomAppearance) {
+        updateControl.isEnabled = automaticUpdates != nil
+        updateControl.state = automaticUpdates == true ? .on : .off
         quietControl.state = quiet ? .on : .off
         followControl.state = followsInput ? .on : .off
         passControl.state = passesMouse ? .on : .off
@@ -156,5 +163,6 @@ final class PreferencesController: NSWindowController {
 
     @objc private func changeFollow() { onChange?(.follow(followControl.state == .on)) }
     @objc private func changeQuiet() { onChange?(.quiet(quietControl.state == .on)) }
+    @objc private func changeUpdates() { onChange?(.automaticUpdates(updateControl.state == .on)) }
     @objc private func changePassThrough() { onChange?(.passThrough(passControl.state == .on)) }
 }
