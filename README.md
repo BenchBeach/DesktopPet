@@ -1,6 +1,6 @@
 # DesktopPet · MyCat
 
-MyCat 是一个住在 Mac 桌面上的像素小猫。可以把它的小屋展开，也可以折叠成猫咪和一只布老鼠。支持橘猫和狸花猫两种外观。
+MyCat 是一个住在 Mac 或 Windows 桌面上的像素小猫。可以把它的小屋展开，也可以折叠成猫咪和一只布老鼠。支持橘猫和狸花猫两种外观。
 
 ## 玩法预览
 
@@ -66,6 +66,16 @@ MyCat 是一个住在 Mac 桌面上的像素小猫。可以把它的小屋展开
 
 ## 下载与安装
 
+### Windows 10 / 11（x64）
+
+下载 `MyCat-v0.12.0-windows-x64.zip`，先解压，再双击 `MyCat.exe`。素材已内嵌，可以把 EXE 放在喜欢的目录。发布包未做 Authenticode 签名。 [Windows 便携版下载](https://github.com/BenchBeach/DesktopPet/releases/tag/windows-v0.12.0)
+
+右键小屋或任务栏通知区域的 MyCat 图标打开菜单，左键托盘图标可以隐藏或找回小猫。可以折叠小屋、换猫和窗景、摸猫、喂鱼、拖动布老鼠或纸箱，也可以陪猫看鸟、看窗外邻居或让它在收工后睡上椅子。点小屏换项目，点键盘推进进度。鼠标穿透开启后，可以从托盘菜单关闭。
+
+Windows 版将设置和捡到的羽毛保存在 `%LOCALAPPDATA%\MyCat`，通过 Releases 手动更新。下方的全局键鼠跟随、换猫交接动画、连点彩蛋及自动更新说明适用于 macOS。
+
+### macOS
+
 需要 macOS 14 或更新版本。预编译包适用于搭载 Apple 芯片的 Mac。下载 `MyCat-v0.12.0-macos-arm64.zip`，解压后把 `MyCat.app` 拖到「应用程序」并打开。入口在菜单栏的猫耳图标。 [GitHub Releases](https://github.com/BenchBeach/DesktopPet/releases/latest)
 
 预编译包使用 ad hoc 签名，首次打开时 macOS 可能要求手动确认。 [Apple 的应用开启说明](https://support.apple.com/zh-cn/102445)
@@ -87,7 +97,9 @@ MyCat 是一个住在 Mac 桌面上的像素小猫。可以把它的小屋展开
 
 ## 从源码构建
 
-项目使用 Swift、AppKit 和 Core Animation。构建需要带 Swift 6 的 Xcode Command Line Tools。
+**Windows** 使用 WPF。用 64 位 Windows PowerShell 运行 `.\scripts\package-windows.ps1`，脚本使用系统的 .NET Framework 4.x 编译器，解压成品做启动和渲染检查，然后输出 ZIP 到 `dist`。像素图来自两端共用的美术代码和 PNG。修改原画后，在 Mac 上运行 `./scripts/export-windows-art.sh` 重新生成 `Windows/Art`。
+
+**macOS** 版本使用 Swift、AppKit 和 Core Animation。构建需要带 Swift 6 的 Xcode Command Line Tools。
 
 ```sh
 git clone https://github.com/BenchBeach/DesktopPet.git
