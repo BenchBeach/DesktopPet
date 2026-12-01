@@ -66,7 +66,7 @@ MyCat 是一个住在 Mac 桌面上的像素小猫。可以把它的小屋展开
 
 ## 下载与安装
 
-需要 macOS 14 或更新版本。预编译包适用于搭载 Apple 芯片的 Mac。下载 `MyCat-v0.10.0-macos-arm64.zip`，解压后把 `MyCat.app` 拖到「应用程序」并打开。入口在菜单栏的猫耳图标。 [GitHub Releases](https://github.com/BenchBeach/DesktopPet/releases/latest)
+需要 macOS 14 或更新版本。预编译包适用于搭载 Apple 芯片的 Mac。下载 `MyCat-v0.11.0-macos-arm64.zip`，解压后把 `MyCat.app` 拖到「应用程序」并打开。入口在菜单栏的猫耳图标。 [GitHub Releases](https://github.com/BenchBeach/DesktopPet/releases/latest)
 
 预编译包使用 ad hoc 签名，首次打开时 macOS 可能要求手动确认。 [Apple 的应用开启说明](https://support.apple.com/zh-cn/102445)
 
