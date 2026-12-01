@@ -20,6 +20,7 @@ enum SceneChecks {
         invitingTheCat()
         floorToy()
         alternatingPlushPlay()
+        plushReplayAndDrag()
         roomProps()
         timeOfDay()
         artAndLayout()
@@ -573,6 +574,97 @@ enum SceneChecks {
                 }
                 now += 100
             }
+        }
+    }
+
+    private static func plushReplayAndDrag() {
+        for mode in [SceneMode.cat, .room] {
+            var state = SceneState(mode: mode, quiet: true)
+            state.setVisible(true, at: 0)
+            _ = state.update(at: 0)
+            state.perform(.plush, at: 20)
+            var held = false
+            var queuedAt: Milliseconds?
+            var previousHold = false
+            var catches = 0
+            var completedKicks = Set<CatPose>()
+            var now: Milliseconds = 20
+            while now < 20_000 {
+                let update = state.update(at: now)
+                let toy = update.frame.plush
+                if toy.held && !previousHold { catches += 1 }
+                previousHold = toy.held
+                if toy.held && queuedAt == nil {
+                    held = true
+                    expect(!state.pickUpPlush(at: now))
+                } else if held && !toy.held && queuedAt == nil {
+                    queuedAt = now
+                    for _ in 0..<4 { state.perform(.plush, at: now) }
+                }
+                if toy.behindPaws { completedKicks.insert(update.frame.cat) }
+                guard update.deadline != nil else { break }
+                now += 20
+            }
+            expect(queuedAt != nil && completedKicks.isSuperset(of: [.wrestle(1), .wrestle(2), .wrestle(3)]))
+            expect(catches == 2 && now < 20_000)
+            let idle = state.update(at: now).frame
+            expect(state.pickUpPlush(at: now))
+            let high = CGPoint(x: mode.canvas.width + 20, y: -12)
+            state.perform(.movePlush(high), at: now)
+            let tracked = state.update(at: now).frame
+            expect(tracked.cat == .gaze(1) && !tracked.catPlacement.facingLeft)
+            expect(tracked.plush.center == CGPoint(x: mode.canvas.width - 8, y: 5))
+            expect(!state.canHandOffCat(at: now))
+            state.perform(.cancelPlushDrag, at: now)
+            expect(state.update(at: now).frame.plush == idle.plush)
+
+            for near in [false, true] {
+                let paws = state.update(at: now).frame.catPlacement.paws
+                let target = near ? CGPoint(x: paws.x - 4, y: paws.y - 4) : CGPoint(x: 8, y: 7)
+                expect(state.pickUpPlush(at: now))
+                state.perform(.movePlush(target), at: now)
+                let inHand = state.update(at: now).frame
+                expect(inHand.catPlacement.facingLeft && inHand.plush.center == target)
+                state.perform(.dropPlush(target), at: now)
+                let first = state.update(at: now)
+                expect(first.frame.plush.center == target && first.deadline != nil)
+                var caught = false, landed = false
+                var poses = Set<CatPose>()
+                let canvas = CGRect(origin: .zero, size: mode.canvas)
+                let start = now
+                repeat {
+                    now += 20
+                    let update = state.update(at: now)
+                    let frame = update.frame
+                    expect(canvas.contains(frame.catPlacement.frame) && canvas.contains(frame.plush.hitbox))
+                    if !caught && !frame.plush.held {
+                        if frame.cat != .wrestle(0) {
+                            expect(abs(frame.plush.center.x - target.x) < 0.01)
+                        }
+                        let floor = mode == .cat ? CompactLayout.floorY : PlushToy.floorY
+                        if abs(frame.plush.center.y - (floor - 3)) < 0.05 { landed = true }
+                    }
+                    if frame.plush.held {
+                        caught = true
+                        poses.insert(frame.cat)
+                    }
+                    if update.deadline == nil { break }
+                } while now - start < 12_000
+                expect(landed && caught && now - start < 12_000)
+                if near { expect(poses.isSuperset(of: [.wrestle(1), .wrestle(2), .wrestle(3)])) }
+                else { expect(poses.contains(.mouth(1))) }
+            }
+            expect(state.pickUpPlush(at: now))
+            state.perform(.movePlush(high), at: now)
+            state.setVisible(false, at: now)
+            state.setVisible(true, at: now + 2_000)
+            expect(state.update(at: now + 2_000).frame.plush == PlushToy.resting(
+                at: mode == .cat ? CompactLayout.rightToyX : PlushToy.homeX,
+                floorY: mode == .cat ? CompactLayout.floorY : PlushToy.floorY, facingLeft: true))
+            expect(state.pickUpPlush(at: now + 2_000))
+            state.setMode(mode == .cat ? .room : .cat, at: now + 2_100)
+            state.perform(.dropPlush(high), at: now + 2_150)
+            expect(state.update(at: now + 2_150).deadline == nil)
         }
     }
 

@@ -403,6 +403,7 @@ final class SceneView: NSView {
     var onAction: ((SceneAction) -> Void)?
     var onPointer: ((CGPoint?) -> Void)?
     var onDrag: ((Bool) -> Void)?
+    var onPickUpPlush: (() -> Bool)?
     var onContextMenu: ((NSEvent) -> Void)?
     private let stage = CALayer()
     private var roomAppearance: RoomAppearance
@@ -429,6 +430,7 @@ final class SceneView: NSView {
         var grabOffset = CGPoint.zero
         var moved = false
         var dragging = false
+        var carryingPlush = false
     }
     private var press: Press?
 
@@ -609,8 +611,14 @@ final class SceneView: NSView {
         guard press == nil else { return }
         let point = canvasPoint(event.locationInWindow)
         let hint: String? = previousFrame.flatMap { frame in
-            guard featherHitArea(frame)?.contains(point) == true else { return nil }
-            return frame.visit.wandVisible ? "和猫玩羽毛" : "收下猫送的羽毛"
+            if featherHitArea(frame)?.contains(point) == true {
+                return frame.visit.wandVisible ? "和猫玩羽毛" : "收下猫送的羽毛"
+            }
+            if !frame.plush.held, frame.visit.cat == nil, !frame.visit.darkScreen,
+               frame.plush.hitbox.contains(point), action(at: event.locationInWindow) == .plush {
+                return "点一下陪猫玩，按住拖动布老鼠"
+            }
+            return nil
         }
         if toolTip != hint { toolTip = hint }
         onPointer?(point)
@@ -623,7 +631,9 @@ final class SceneView: NSView {
     }
 
     func cancelPress() {
+        let carryingPlush = press?.carryingPlush == true
         press = nil
+        if carryingPlush { onAction?(.cancelPlushDrag) }
         if previewBox != nil {
             previewBox = nil
             CATransaction.begin()
@@ -636,12 +646,17 @@ final class SceneView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard let window else { return }
+        if press?.carryingPlush == true { cancelPress() }
         onPointer?(nil)
         press = Press(
             action: action(at: event.locationInWindow),
             screenPoint: window.convertPoint(toScreen: event.locationInWindow),
             origin: window.frame.origin
         )
+        if press?.action == .plush, let toy = previousFrame?.plush {
+            let point = canvasPoint(event.locationInWindow)
+            press?.grabOffset = CGPoint(x: toy.center.x - point.x, y: toy.center.y - point.y)
+        }
         if press?.action == .box, let box = previousFrame?.visit.box {
             let point = canvasPoint(event.locationInWindow)
             press?.grabOffset = CGPoint(x: box.feet.x - point.x, y: box.feet.y - point.y)
@@ -649,6 +664,7 @@ final class SceneView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        if press?.carryingPlush == true { cancelPress() }
         if let onContextMenu { onContextMenu(event) }
         else { super.rightMouseDown(with: event) }
     }
@@ -660,12 +676,17 @@ final class SceneView: NSView {
         let dy = screenPoint.y - press.screenPoint.y
         if !press.moved && dx * dx + dy * dy > 16 {
             press.moved = true
+            if press.action == .plush { press.carryingPlush = onPickUpPlush?() == true }
             if press.action == .dragArea || (mode == .cat && press.action == .pet) {
                 press.dragging = true
                 onDrag?(true)
             }
         }
         self.press = press
+        if press.carryingPlush {
+            onAction?(.movePlush(plushPoint(event, press)))
+            return
+        }
         if press.moved, press.action == .box, var value = previousFrame?.visit.box {
             let point = canvasPoint(event.locationInWindow)
             value.move(to: CGPoint(x: point.x + press.grabOffset.x, y: point.y + press.grabOffset.y))
@@ -688,7 +709,9 @@ final class SceneView: NSView {
     override func mouseUp(with event: NSEvent) {
         guard let press else { return }
         self.press = nil
-        if let previewBox {
+        if press.carryingPlush {
+            onAction?(.dropPlush(plushPoint(event, press)))
+        } else if let previewBox {
             self.previewBox = nil
             onAction?(.placeBox(previewBox.feet))
         } else if press.dragging {
@@ -697,12 +720,17 @@ final class SceneView: NSView {
             let current = window.convertPoint(toScreen: event.locationInWindow)
             let dx = current.x - press.screenPoint.x
             let dy = current.y - press.screenPoint.y
-            let movingTarget = press.action == .pet || (mode == .cat && press.action == .plush)
+            let movingTarget = press.action == .pet || press.action == .plush
             let sameTarget = movingTarget || action(at: event.locationInWindow) == press.action
             if dx * dx + dy * dy <= 16 && sameTarget {
                 onAction?(press.action)
             }
         }
+    }
+
+    private func plushPoint(_ event: NSEvent, _ press: Press) -> CGPoint {
+        let point = canvasPoint(event.locationInWindow)
+        return CGPoint(x: point.x + press.grabOffset.x, y: point.y + press.grabOffset.y)
     }
 
     private func fitStage() {

@@ -35,10 +35,25 @@ struct PlushToss {
     var start: Milliseconds
     let floorY: CGFloat
 
-    var end: Milliseconds { start + 680 }
+    var droppedToy: PlushToy?
+
+    private var fallTime: Milliseconds {
+        guard let droppedToy else { return 0 }
+        return Milliseconds(sqrt(max(0, floorY - 3 - droppedToy.center.y)) * 40)
+    }
+    var end: Milliseconds { start + (droppedToy == nil ? 680 : fallTime + 120) }
 
     func frame(at now: Milliseconds) -> PlushToy {
-        PlushToy.sliding(from: origin, to: destination, progress: CGFloat(now - start) / CGFloat(end - start), floorY: floorY)
+        if let toy = droppedToy {
+            let age = max(0, now - start)
+            let height = floorY - 3 - toy.center.y
+            let t = min(1, CGFloat(age) / CGFloat(max(1, fallTime)))
+            let bounce = min(1, max(0, CGFloat(age - fallTime) / 120))
+            let lift = height * (1 - t * t) + min(1.5, height / 8) * sin(.pi * bounce)
+            return PlushToy(center: CGPoint(x: destination, y: floorY - 3 - lift),
+                            angle: toy.angle * (1 - t), facingLeft: toy.facingLeft)
+        }
+        return PlushToy.sliding(from: origin, to: destination, progress: CGFloat(now - start) / CGFloat(end - start), floorY: floorY)
     }
 }
 
@@ -59,7 +74,14 @@ struct PlushChase {
     let catScale: CGFloat
     let play: Play
 
-    var duration: Milliseconds { play == .carry ? 3_760 : 4_320 }
+    let facingLeft: Bool
+    private let catchToy: CGFloat
+    let startPaws: CGFloat
+    private let pounceTime: Milliseconds?
+
+    private var approachTime: Milliseconds { pounceTime ?? Self.caughtAt }
+    var dropsToyAt: Milliseconds { approachTime + (play == .carry ? 1_520 : Self.releaseAt) }
+    var duration: Milliseconds { approachTime + (play == .carry ? 2_240 : 2_800) }
 
     init(origin: CGFloat, destination: CGFloat? = nil, floorY: CGFloat = PlushToy.floorY,
          catScale: CGFloat = PlushChase.scale, play: Play = .carry) {
@@ -68,18 +90,51 @@ struct PlushChase {
         self.floorY = floorY
         self.catScale = catScale
         self.play = play
+        facingLeft = finalToy < origin
+        let sign: CGFloat = facingLeft ? -1 : 1
+        startPaws = origin - sign * 11.5 * catScale / Self.scale
+        catchToy = finalToy - sign * (play == .carry ? 4 : 11.5)
+        pounceTime = nil
     }
 
-    var facingLeft: Bool { finalToy < origin }
+    /// Leave the mouse where the hand let go. Approach from inside the canvas at its edges.
+    init(droppedAt x: CGFloat, from paws: CGFloat, mode: SceneMode, play: Play) {
+        origin = x
+        self.play = play
+        floorY = mode == .cat ? CompactLayout.floorY : PlushToy.floorY
+        catScale = mode == .cat ? CompactLayout.catScale : Self.scale
+        let width = mode.canvas.width
+        let margin = 24 * catScale
+        let reach = 11.5 * catScale / Self.scale
+        facingLeft = x < margin + reach || (x <= width - margin - reach && x < paws)
+        let sign: CGFloat = facingLeft ? -1 : 1
+        catchToy = x
+        let landing = x - sign * reach
+        let run = min(14, max(0, (landing - paws) * sign))
+        startPaws = landing - sign * run
+        // A held mouse and all four paws must both fit when the cat puts it down.
+        let lower = max(8, margin + sign * reach)
+        let upper = min(width - 8, width - margin + sign * reach)
+        finalToy = min(upper, max(lower, x + sign * (play == .carry ? 4 : 11.5)))
+        pounceTime = 280 + Milliseconds(run * 18)
+    }
+
     private var heading: CGFloat { facingLeft ? -1 : 1 }
     private var reachScale: CGFloat { catScale / Self.scale }
     private var mouthReach: CGFloat { 11.5 * reachScale * heading }
-    private var catchToy: CGFloat { finalToy - (play == .carry ? 4 : 11.5) * heading }
     private var catchPaws: CGFloat { catchToy - mouthReach }
-    var startPaws: CGFloat { origin - mouthReach }
     var finalPaws: CGFloat { play == .carry ? finalToy - mouthReach : catchPaws }
 
-    func frame(at elapsed: Milliseconds) -> CatRoutineFrame {
+    func frame(at age: Milliseconds) -> CatRoutineFrame {
+        if let pounceTime, age < pounceTime {
+            let t = ease(unit(age - 100, length: pounceTime - 100))
+            let arc = sin(.pi * t) * min(4, abs(catchPaws - startPaws) / 3)
+            let paws = CGPoint(x: blend(startPaws, catchPaws, t), y: floorY - arc)
+            let pose: CatPose = t == 0 ? .hunt(0) : (t < 0.8 ? .hunt(1) : .hunt(2))
+            return CatRoutineFrame(pose: pose, placement: CatPlacement(paws: paws, scale: catScale, facingLeft: facingLeft),
+                                   inAir: arc > 0.5, plush: .resting(at: catchToy, floorY: floorY, facingLeft: facingLeft))
+        }
+        let elapsed = age + Self.caughtAt - approachTime
         if play == .wrestle, elapsed >= Self.caughtAt {
             return wrestle(at: elapsed - Self.caughtAt)
         }

@@ -85,7 +85,7 @@ struct CatRoutine {
     }
 
     private enum Invitation: Equatable {
-        case yarn, plush, pillow(PillowSide)
+        case yarn, plush, replayPlush, droppedPlush(PlushChase.Play), pillow(PillowSide)
     }
 
     private struct Beat {
@@ -164,10 +164,11 @@ struct CatRoutine {
     private var manualPlay = false
     private var toyX = PlushToy.homeX
     private var toss: PlushToss?
+    private(set) var plushInHand: PlushToy?
     private var rubbedLeg = false
     private var playedWithPlush = false
     private var nextPlushPlay = PlushChase.Play.carry
-    var invitedToPlay: Bool { invitation != nil || manualPlay }
+    var invitedToPlay: Bool { invitation != nil || manualPlay || plushInHand != nil }
     private var floorY: CGFloat { mode == .cat ? CompactLayout.floorY : PlushToy.floorY }
     var restingPlush: PlushToy {
         .resting(at: toyX, floorY: floorY, facingLeft: mode == .cat ? toyX >= CompactLayout.size.width / 2 : nil)
@@ -192,6 +193,7 @@ struct CatRoutine {
         manualPlay = false
         toyX = mode == .cat ? CompactLayout.rightToyX : PlushToy.homeX
         toss = nil
+        plushInHand = nil
         rubbedLeg = false
         playedWithPlush = false
     }
@@ -205,25 +207,81 @@ struct CatRoutine {
     }
 
     mutating func inviteToPlush(at now: Milliseconds) {
+        guard plushInHand == nil else { return }
         if currentHabit == .playPlush {
+            if isReleasingPlush(at: now) { invitation = .replayPlush }
             manualPlay = true
             return
         }
         guard invitation != .plush else { return }
+        tossPlush(at: now)
+        invitation = .plush
+    }
+
+    private mutating func finishChase(_ chase: PlushChase, toyAt x: CGFloat) {
+        toyX = x
+        playedWithPlush = true
+        nextPlushPlay = chase.play == .carry ? .wrestle : .carry
+    }
+
+    private func isReleasingPlush(at now: Milliseconds) -> Bool {
+        guard case .pursue(let chase) = beats.first?.motion else { return false }
+        return (pausedAt ?? now) - startedAt >= chase.dropsToyAt
+    }
+
+    private mutating func tossPlush(at now: Milliseconds) {
         let start = pausedAt ?? now
         let visibleX = toss?.frame(at: start).center.x ?? toyX
         let target = mode == .cat ? CompactLayout.otherToyPosition(from: visibleX) : (visibleX > 118 ? 88 : PlushToy.homeX)
         toss = PlushToss(origin: visibleX, destination: target, start: start, floorY: floorY)
         toyX = target
-        invitation = .plush
     }
+
+    mutating func pickUpPlush(at now: Milliseconds) -> Bool {
+        guard plushInHand == nil else { return false }
+        let current = frame(at: now)
+        guard let toy = current.plush, !toy.held else { return false }
+        if currentHabit == .playPlush {
+            guard isReleasingPlush(at: now), case .pursue(let chase) = beats.first?.motion else { return false }
+            spot = mode == .cat ? .compact(chase.finalPaws) : .floor(chase.finalPaws)
+            facingLeft = chase.facingLeft
+            finishChase(chase, toyAt: toy.center.x)
+            beats.removeAll()
+            currentHabit = nil
+        }
+        toss = nil
+        invitation = nil
+        manualPlay = false
+        plushInHand = toy
+        return true
+    }
+
+    mutating func movePlush(to point: CGPoint) {
+        guard let toy = plushInHand else { return }
+        let x = min(mode.canvas.width - 8, max(8, point.x))
+        let y = min(floorY - 3, max(5, point.y))
+        let left = abs(x - toy.center.x) < 0.5 ? toy.facingLeft : x < toy.center.x
+        plushInHand = PlushToy(center: CGPoint(x: x, y: y), angle: left ? 0.14 : -0.14, facingLeft: left)
+    }
+
+    mutating func dropPlush(at now: Milliseconds) {
+        guard let toy = plushInHand else { return }
+        let paws = frame(at: now).placement.paws
+        let near = hypot(toy.center.x - paws.x, toy.center.y - paws.y) < 22
+        plushInHand = nil
+        toyX = toy.center.x
+        toss = PlushToss(origin: toyX, destination: toyX, start: pausedAt ?? now, floorY: floorY, droppedToy: toy)
+        invitation = .droppedPlush(near ? .wrestle : .carry)
+    }
+
+    mutating func cancelPlushDrag() { plushInHand = nil }
 
     mutating func inviteToPillow(_ side: PillowSide) {
         invitation = .pillow(side)
     }
 
     mutating func visitKeyboard(at now: Milliseconds, daylight: WindowPhase) -> Bool {
-        guard beats.isEmpty, invitation == nil else { return false }
+        guard beats.isEmpty, invitation == nil, plushInHand == nil else { return false }
         start(.visitKeyboard, at: now, daylight: daylight)
         return true
     }
@@ -257,14 +315,13 @@ struct CatRoutine {
 
         while let beat = beats.first, now >= startedAt + beat.duration {
             if case .pursue(let chase) = beat.motion {
-                toyX = chase.finalToy
-                playedWithPlush = true
-                nextPlushPlay = chase.play == .carry ? .wrestle : .carry
+                finishChase(chase, toyAt: chase.finalToy)
             }
             startedAt += beat.duration
             spot = beat.to
             facingLeft = beat.placement.facingLeft
             beats.removeFirst()
+            if plushInHand != nil { beats.removeAll() }
             if beats.isEmpty {
                 let finishedStroll = currentHabit == .stroll
                 currentHabit = nil
@@ -277,13 +334,24 @@ struct CatRoutine {
             }
         }
 
+        if let toy = plushInHand, beats.first?.moving != true {
+            beats.removeAll()
+            currentHabit = nil
+            if abs(toy.center.x - spot.paws.x) > 2 { facingLeft = toy.center.x < spot.paws.x }
+            let pose: CatPose = toy.center.y < spot.paws.y - 14 ? .gaze(1) : .hunt(0)
+            let placement = CatPlacement(paws: spot.paws, scale: spot.scale, facingLeft: facingLeft)
+            return (CatRoutineFrame(pose: pose, placement: placement, plush: toy), nil)
+        }
         if let invitation, beats.first?.moving != true {
             let waking: Bool
             if case .nap = beats.first?.motion { waking = true } else { waking = false }
             switch invitation {
             case .yarn:
                 start(.play, at: now, daylight: daylight, onRequest: true, waking: waking)
-            case .plush:
+            case .droppedPlush(let play):
+                start(.playPlush, at: now, daylight: daylight, onRequest: true, placedToyPlay: play)
+            case .plush, .replayPlush:
+                if invitation == .replayPlush { tossPlush(at: now) }
                 start(.playPlush, at: now, daylight: daylight, onRequest: true, waking: waking)
             case .pillow(let side):
                 start(.knead, at: now, daylight: daylight, onRequest: true, waking: waking, pillow: side)
@@ -304,7 +372,8 @@ struct CatRoutine {
 
     private func placingPlush(in frame: CatRoutineFrame, at now: Milliseconds) -> CatRoutineFrame {
         var frame = frame
-        if frame.plush == nil { frame.plush = toss?.frame(at: now) ?? restingPlush }
+        if let plushInHand { frame.plush = plushInHand }
+        else if frame.plush == nil { frame.plush = toss?.frame(at: now) ?? restingPlush }
         return frame
     }
 
@@ -360,7 +429,7 @@ struct CatRoutine {
 
     private mutating func start(
         _ habit: Habit, at now: Milliseconds, daylight: WindowPhase, onRequest: Bool = false,
-        waking: Bool = false, pillow: PillowSide? = nil
+        waking: Bool = false, pillow: PillowSide? = nil, placedToyPlay: PlushChase.Play? = nil
     ) {
         var plan: [Beat] = []
         func append(_ motion: Motion, to destination: Spot? = nil) {
@@ -439,13 +508,20 @@ struct CatRoutine {
             if waking { append(.rouse) }
             if mode == .room { reachFloor() }
             let compact = mode == .cat
-            let chase = compact
-                ? PlushChase(origin: toyX, destination: CompactLayout.otherToyPosition(from: toyX),
-                             floorY: floorY, catScale: CompactLayout.catScale, play: nextPlushPlay)
-                : PlushChase(origin: toyX, play: nextPlushPlay)
+            let chase: PlushChase
+            // A manually placed mouse can rest too close to the border to circle behind it.
+            let scale = compact ? CompactLayout.catScale : PlushChase.scale
+            let margin = scale * (24 + 11.5 / PlushChase.scale)
+            if placedToyPlay != nil || toyX < margin || toyX > mode.canvas.width - margin {
+                let approachX = (plan.last?.to ?? spot).paws.x
+                chase = PlushChase(droppedAt: toyX, from: approachX, mode: mode, play: placedToyPlay ?? nextPlushPlay)
+            } else {
+                chase = PlushChase(origin: toyX, destination: compact ? CompactLayout.otherToyPosition(from: toyX) : nil,
+                                   floorY: floorY, catScale: scale, play: nextPlushPlay)
+            }
             let approach = compact ? Spot.compact(chase.startPaws) : Spot.floor(chase.startPaws)
             if (plan.last?.to ?? spot) != approach { append(.walk, to: approach) }
-            if compact {
+            if compact || placedToyPlay != nil {
                 let turns = (plan.last?.placement.facingLeft ?? facingLeft) != chase.facingLeft
                 let tossRemaining = (toss?.end ?? now) - now - plan.reduce(0) { $0 + $1.duration }
                 let wait = max(turns ? 180 : 0, tossRemaining)

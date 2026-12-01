@@ -113,6 +113,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         scene.onAction = { [weak self] action in self?.perform(action) }
+        scene.onPickUpPlush = { [weak self] in
+            guard let self, self.isPlayable else { return false }
+            return self.state.pickUpPlush(at: FrameScheduler.now)
+        }
         scene.onDrag = { [weak self] dragging in self?.dragChanged(dragging) }
         scene.onContextMenu = { [weak self] event in
             guard let self, let menu = self.statusItem?.menu else { return }

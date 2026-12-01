@@ -18,6 +18,7 @@ enum SceneAction: Equatable {
     case pet, feed, glass, person, monitor, keyboard, mouse, yarn, plush, dragArea
     case prop(RoomProp)
     case gift, useFeather, workday, box, placeBox(CGPoint), neighbor
+    case movePlush(CGPoint), dropPlush(CGPoint), cancelPlushDrag
 }
 
 enum CatPose: Hashable {
@@ -151,6 +152,7 @@ struct SceneState {
     mutating func setVisible(_ visible: Bool, at now: Milliseconds) {
         guard self.visible != visible else { return }
         self.visible = visible
+        if !visible { routine.cancelPlushDrag() }
         if visits.busy || visits.finishing {
             visits.visibility(visible, at: now)
             clearDesktopActivity()
@@ -181,7 +183,10 @@ struct SceneState {
     }
 
     mutating func setDragging(_ dragging: Bool, at now: Milliseconds) {
-        if dragging { visits.reset(at: now, keepRest: true) }
+        if dragging {
+            routine.cancelPlushDrag()
+            visits.reset(at: now, keepRest: true)
+        }
         self.dragging = dragging
         if mode == .cat {
             nextBlink = now + 16_000
@@ -191,7 +196,7 @@ struct SceneState {
     }
 
     func canHandOffCat(at now: Milliseconds) -> Bool {
-        visible && !visits.busy && !dragging && !handingOffCat && story == nil && catMotion == nil && routine.frame(at: now).canInterrupt
+        visible && routine.plushInHand == nil && !visits.busy && !dragging && !handingOffCat && story == nil && catMotion == nil && routine.frame(at: now).canInterrupt
     }
 
     mutating func setCatHandoff(_ active: Bool, at now: Milliseconds) {
@@ -206,6 +211,11 @@ struct SceneState {
         visits.day = day
     }
 
+    mutating func pickUpPlush(at now: Milliseconds) -> Bool {
+        guard visible, !dragging, !handingOffCat, !visits.busy, !visits.finishing, story == nil, catMotion == nil else { return false }
+        return routine.pickUpPlush(at: now)
+    }
+
     mutating func pointer(_ point: CGPoint?, at now: Milliseconds) -> Bool {
         guard visible, !dragging, !handingOffCat, story == nil else { return false }
         return visits.pointer(point, near: routine.frame(at: now).placement, at: now)
@@ -214,6 +224,18 @@ struct SceneState {
     mutating func perform(_ action: SceneAction, at now: Milliseconds) {
         guard visible else { return }
         expireClips(at: now)
+
+        switch action {
+        case .movePlush(let point):
+            routine.movePlush(to: point)
+            return
+        case .dropPlush(let point):
+            routine.movePlush(to: point)
+            routine.dropPlush(at: now)
+            return
+        default:
+            routine.cancelPlushDrag()
+        }
 
         if action == .workday, mode == .room {
             if visits.finishing {
@@ -285,7 +307,7 @@ struct SceneState {
             computerIdle = false
             let ready = max(manualTyping.giveWayToMouse(at: now), desktopTyping.giveWayToMouse(at: now))
             mouseMotion.engage(at: ready, click: true, manual: true)
-        case .dragArea:
+        case .dragArea, .movePlush, .dropPlush, .cancelPlushDrag:
             break
         }
     }
