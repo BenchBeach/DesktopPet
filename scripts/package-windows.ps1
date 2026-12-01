@@ -1,4 +1,5 @@
 # Run with Windows PowerShell on Windows 10/11 x64.
+param([switch]$SavePreviews)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
@@ -35,6 +36,9 @@ try {
             throw "MyCat.exe exited with code $($smoke.ExitCode). $details"
         }
     } finally { $smoke.Dispose() }
+    if ($SavePreviews) {
+        Copy-Item (Join-Path $verify 'room.png'), (Join-Path $verify 'compact.png') $dist
+    }
     Move-Item -Force $tempZip $zip
     Get-FileHash $zip -Algorithm SHA256
 } finally {

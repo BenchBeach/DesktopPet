@@ -14,7 +14,7 @@ using Forms = System.Windows.Forms;
 
 namespace MyCat {
     public class Settings {
-        public bool Compact, Quiet, PassThrough, Inverted, KeepsFeather;
+        public bool Compact, Quiet, PassThrough, Inverted, KeepsFeather, FollowInput;
         public int Scale = 2, Coat, Landscape;
         public double Left = double.NaN, Top = double.NaN, BoxX = 43, BoxY = 111;
         static readonly string FileName = Path.Combine(Environment.GetFolderPath(
@@ -51,6 +51,13 @@ namespace MyCat {
         static extern int GetStyle(IntPtr hwnd, int index);
         [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
         static extern int SetStyle(IntPtr hwnd, int index, int style);
+        [StructLayout(LayoutKind.Sequential)]
+        struct InputTime { public uint Size, Tick; }
+        [DllImport("user32.dll")]
+        static extern bool GetLastInputInfo(ref InputTime info);
+        uint lastInput;
+        System.Drawing.Point previousCursor;
+        bool haveInputSample;
         readonly DispatcherTimer timer = new DispatcherTimer();
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly Forms.NotifyIcon tray;
@@ -79,7 +86,11 @@ namespace MyCat {
             ResizePet(false);
             SourceInitialized += delegate { Place(); ApplyStyle(); };
             timer.Interval = TimeSpan.FromMilliseconds(100);
-            timer.Tick += delegate { Pet.Tick(clock.ElapsedMilliseconds); };
+            timer.Tick += delegate {
+                Pet.Tick(clock.ElapsedMilliseconds);
+                if (prefs.FollowInput && !prefs.Compact && !Pet.Resting) SampleInput();
+                else haveInputSample = false;
+            };
             IsVisibleChanged += delegate { if (IsVisible && !testing) timer.Start(); else timer.Stop(); };
             tray = new Forms.NotifyIcon {
                 Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location),
@@ -97,6 +108,7 @@ namespace MyCat {
             };
             MouseLeftButtonDown += Press;
             MouseMove += Move;
+            MouseLeave += delegate { Pet.ClearHover(); };
             MouseLeftButtonUp += Release;
             LostMouseCapture += delegate { if (pressed) EndPress(false); };
             Closed += delegate {
@@ -108,6 +120,15 @@ namespace MyCat {
                 if (icon != null) icon.Dispose();
                 menu.Dispose();
             };
+        }
+        void SampleInput() {
+            var info = new InputTime { Size = (uint)Marshal.SizeOf(typeof(InputTime)) };
+            if (!GetLastInputInfo(ref info)) return;
+            var cursor = Forms.Cursor.Position;
+            if (haveInputSample && info.Tick != lastInput) Pet.InputPulse(cursor != previousCursor);
+            previousCursor = cursor;
+            lastInput = info.Tick;
+            haveInputSample = true;
         }
         void Remember() {
             prefs.Left = Left;
@@ -195,12 +216,14 @@ namespace MyCat {
             Options("猫咪外观", new[] { "橘猫", "狸花猫" }, prefs.Coat, delegate(int i) { prefs.Coat = i; });
             Options("窗外风景", new[] { "暮色小城", "繁华都市", "乡村田园" }, prefs.Landscape,
                 delegate(int i) { prefs.Landscape = i; });
+            Item(items, "跟随电脑键鼠", delegate { prefs.FollowInput = !prefs.FollowInput; }, prefs.FollowInput);
             Item(items, "安静模式", delegate { prefs.Quiet = !prefs.Quiet; }, prefs.Quiet);
             Item(items, "鼠标穿透", delegate { prefs.PassThrough = !prefs.PassThrough; ApplyStyle(); }, prefs.PassThrough);
             items.Add(new Forms.ToolStripSeparator());
             Item(items, "退出 MyCat", Close);
         }
         void Press(object sender, MouseButtonEventArgs e) {
+            Pet.ClearHover();
             target = Pet.Hit(Pet.Local(e.GetPosition(Pet)));
             down = PointToScreen(e.GetPosition(this));
             origin = new Point(Left, Top);
@@ -208,7 +231,7 @@ namespace MyCat {
             pressed = CaptureMouse();
         }
         void Move(object sender, MouseEventArgs e) {
-            if (!pressed) return;
+            if (!pressed) { Pet.Hover(Pet.Local(e.GetPosition(Pet))); return; }
             var delta = FromDevice.Transform(PointToScreen(e.GetPosition(this)) - down);
             if (!dragged && delta.Length < 4) return;
             if (!dragged && (target == Target.Plush || target == Target.Box)) Pet.Start(Activity.Idle);
@@ -236,6 +259,12 @@ namespace MyCat {
                 Pet.Reset();
                 ResizePet(true);
                 UpdateLayout();
+                Pet.UpdateLayout();
+                var preview = new RenderTargetBitmap((int)Width, (int)Height, 96, 96, PixelFormats.Pbgra32);
+                preview.Render(Pet);
+                var png = new PngBitmapEncoder();
+                png.Frames.Add(BitmapFrame.Create(preview));
+                using (var output = File.Create(compact ? "compact.png" : "room.png")) png.Save(output);
                 long elapsed = 0;
                 for (int coat = 0; coat < 2; coat++) {
                     prefs.Coat = coat;
@@ -244,6 +273,7 @@ namespace MyCat {
                         Pet.Start(action);
                         foreach (int step in new[] { 0, 500, 1000, 1800 }) {
                             Pet.Tick(elapsed += step);
+                            Pet.UpdateLayout();
                             var frame = new RenderTargetBitmap((int)Width, (int)Height, 96, 96, PixelFormats.Pbgra32);
                             frame.Render(Pet);
                             var pixels = new byte[(int)(Width * Height) * 4];

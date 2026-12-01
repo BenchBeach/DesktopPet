@@ -29,7 +29,7 @@ namespace MyCat {
         }
     }
 
-    enum Activity { Idle, Pet, Feed, Plush, Yarn, Box, Feather, Neighbor, ClockOut, Walk, Wash, Scratch, Nap }
+    enum Activity { Idle, Pet, Feed, Plush, Yarn, Box, Feather, Neighbor, ClockOut, Walk, Wash, Scratch, Nap, Nuzzle }
     enum Target { Desktop, Cat, Plush, Box, Yarn, Monitor, Keyboard, Person, Feather }
 
     sealed class Scene : FrameworkElement {
@@ -48,6 +48,22 @@ namespace MyCat {
         int idleIndex, round, channel, progress;
         bool facingLeft;
         string person = "rest";
+        long hoverSince = -1, lastStroke = -1000;
+        bool hoverPlayed;
+        public void ClearHover() { hoverSince = -1; hoverPlayed = false; }
+        public void Hover(Point point) {
+            if (!catRect.Contains(point)) { ClearHover(); return; }
+            if (Action == Activity.Idle && !hoverPlayed && hoverSince < 0) hoverSince = now;
+        }
+        public void InputPulse(bool cursorMoved) {
+            person = cursorMoved ? "reach" : "type";
+            personUntil = now + 650;
+            if (!cursorMoved && now - lastStroke > 700) {
+                AdvanceScreen();
+                lastStroke = now;
+            }
+        }
+        void AdvanceScreen() { progress = (progress + 1) % ((channel == 1 || channel == 2) ? 9 : 7); }
         public Scene(Settings settings, Artwork artwork) {
             prefs = settings;
             art = artwork;
@@ -55,6 +71,7 @@ namespace MyCat {
             Reset();
         }
         public void Reset() {
+            ClearHover();
             paws = Home;
             facingLeft = false;
             Toy = prefs.Compact ? new Point(66, 40) : new Point(148.5, 108.4);
@@ -93,13 +110,16 @@ namespace MyCat {
         public void Tick(long elapsed) {
             now = elapsed;
             long age = now - since;
-            if (Action == Activity.Idle && now >= nextIdle && !prefs.Quiet && !MovingToy && !MovingBox) {
+            if (Action == Activity.Idle && hoverSince >= 0 && !hoverPlayed && now - hoverSince >= 550) {
+                hoverPlayed = true;
+                Start(Activity.Nuzzle);
+            } else if (Action == Activity.Idle && now >= nextIdle && !prefs.Quiet && !MovingToy && !MovingBox) {
                 Activity[] routine = { Activity.Wash, Activity.Walk, Activity.Scratch, Activity.Nap, Activity.Walk };
                 Start(routine[idleIndex++ % routine.Length]);
             } else {
                 int length;
                 switch (Action) {
-                    case Activity.Pet: case Activity.Feed: length = 1600; break;
+                    case Activity.Nuzzle: case Activity.Pet: case Activity.Feed: length = 1600; break;
                     case Activity.Plush: case Activity.Box: case Activity.Feather: length = 4300; break;
                     case Activity.Yarn: case Activity.Scratch: case Activity.Wash: length = 3000; break;
                     case Activity.Walk: length = 1250; break;
@@ -161,7 +181,7 @@ namespace MyCat {
                 case Target.Yarn: Start(Activity.Yarn); break;
                 case Target.Monitor: channel = (channel + 1) % 4; progress = 0; break;
                 case Target.Keyboard:
-                    progress = (progress + 1) % ((channel == 1 || channel == 2) ? 9 : 7);
+                    AdvanceScreen();
                     person = "type"; personUntil = now + 1200; break;
                 case Target.Person: person = "wave"; personUntil = now + 1700; break;
                 case Target.Feather: prefs.KeepsFeather = true; Start(Activity.Feather); break;
@@ -215,6 +235,9 @@ namespace MyCat {
             featherRect = Rect.Empty;
             switch (Action) {
                 case Activity.Idle: pose = age % 4100 > 3900 ? "blink" : "sit"; break;
+                case Activity.Nuzzle:
+                    paws = new Point(start.X + (facingLeft ? -1 : 1) * Math.Sin(Math.PI * age / 1600.0) * 3, start.Y);
+                    pose = "rub" + age / 260 % 3; break;
                 case Activity.Pet: pose = "pet" + age / 240 % 4; break;
                 case Activity.Feed: pose = "eat" + Math.Min(5, age / 240); break;
                 case Activity.Wash: pose = "wash" + age / 240 % 3; break;
