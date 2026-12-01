@@ -75,12 +75,12 @@ struct CatRoutine {
 
     private enum Habit {
         case nap, stretch, wash, scratch, knead, look, explore, play, returnToCushion, visitKeyboard
-        case rubLeg, playPlush
+        case rubLeg, playPlush, stroll
     }
 
     private enum Motion {
         case nap(Milliseconds, bubble: Bool), watchPlush(Milliseconds, facingLeft: Bool)
-        case rouse, stretch, wash, scratch, knead, look, walk, jump, play, crossKeyboard
+        case rouse, stretch, wash, scratch, knead, look, walk, stroll, jump, play, crossKeyboard
         case rub, pursue(PlushChase)
     }
 
@@ -106,6 +106,7 @@ struct CatRoutine {
             case .look: 3_900
             case .walk:
                 from.onFloor ? max(430, Milliseconds(abs(from.paws.x - to.paws.x) * 22)) : (from.atDesk ? 1_150 : 860)
+            case .stroll: CatRoutine.strollDuration
             case .jump: 1_020
             case .play: 4_200
             case .crossKeyboard: 1_550
@@ -116,7 +117,7 @@ struct CatRoutine {
 
         var moving: Bool {
             switch motion {
-            case .walk, .jump, .crossKeyboard, .rub, .pursue: true
+            case .walk, .stroll, .jump, .crossKeyboard, .rub, .pursue: true
             default: false
             }
         }
@@ -124,7 +125,7 @@ struct CatRoutine {
         var placement: CatPlacement {
             let left: Bool
             switch motion {
-            case .walk, .crossKeyboard: left = to.paws.x < from.paws.x
+            case .walk, .stroll, .crossKeyboard: left = to.paws.x < from.paws.x
             case .jump: left = to.onFloor && to.paws.x < from.paws.x
             case .play, .rub: left = false
             case .watchPlush(_, let target): left = target
@@ -142,6 +143,9 @@ struct CatRoutine {
     private static let scratchFrames = [0, 0, 2, 1, 2, 1, 2, 1, 2, 0, 1, 2, 1, 2, 1, 0, 3, 3]
     private static let scratchFrameDuration: Milliseconds = 115
     private static let kneadFrames = [1, 0, 0, 1, 2, 2, 1, 0, 1, 2, 2, 1, 0, 1, 2, 1]
+    private static let strollDuration: Milliseconds = 1_080
+    private static let firstStrollDelay: Milliseconds = 2_300
+    private static let repeatStrollDelay: Milliseconds = 3_700
 
     private let chooseIndex: (Int) -> Int
     private var mode = SceneMode.room
@@ -154,6 +158,7 @@ struct CatRoutine {
     private var lastNapSpot: Spot?
 
     private var restUntil: Milliseconds = 0
+    private var strollAt: Milliseconds?
     private var pausedAt: Milliseconds?
     private var invitation: Invitation?
     private var manualPlay = false
@@ -182,6 +187,7 @@ struct CatRoutine {
         lastNapSpot = nil
         pausedAt = nil
         restUntil = now + (mode == .cat ? 1_800 : 4_300)
+        scheduleStroll(at: now + Self.firstStrollDelay)
         invitation = nil
         manualPlay = false
         toyX = mode == .cat ? CompactLayout.rightToyX : PlushToy.homeX
@@ -243,6 +249,7 @@ struct CatRoutine {
             let pauseDuration = max(0, now - pausedAt)
             startedAt += pauseDuration
             restUntil += pauseDuration
+            strollAt? += pauseDuration
             toss?.start += pauseDuration
             self.pausedAt = nil
         }
@@ -259,10 +266,14 @@ struct CatRoutine {
             facingLeft = beat.placement.facingLeft
             beats.removeFirst()
             if beats.isEmpty {
+                let finishedStroll = currentHabit == .stroll
                 currentHabit = nil
                 manualPlay = false
-                let rest: [Milliseconds] = daylight == .night ? [8_000, 12_000, 15_000] : [5_600, 8_000, 11_000]
-                restUntil = now + rest[chooseIndex(rest.count)]
+                if !finishedStroll {
+                    let rest: [Milliseconds] = daylight == .night ? [8_000, 12_000, 15_000] : [5_600, 8_000, 11_000]
+                    restUntil = now + rest[chooseIndex(rest.count)]
+                }
+                scheduleStroll(at: now + (finishedStroll ? Self.repeatStrollDelay : Self.firstStrollDelay))
             }
         }
 
@@ -279,10 +290,13 @@ struct CatRoutine {
             }
         } else if beats.isEmpty && now >= restUntil {
             start(chooseHabit(daylight: daylight), at: now, daylight: daylight)
+        } else if beats.isEmpty, let strollAt, now >= strollAt {
+            self.strollAt = nil
+            if now + Self.strollDuration <= restUntil { start(.stroll, at: now, daylight: daylight) }
         }
 
         let tossDeadline = toss.map { min($0.end, now + 35) } ?? .max
-        guard let beat = beats.first else { return (frame(at: now), min(restUntil, tossDeadline)) }
+        guard let beat = beats.first else { return (frame(at: now), min(restUntil, strollAt ?? .max, tossDeadline)) }
         let elapsed = now - startedAt
         let next = startedAt + nextSample(for: beat, after: elapsed)
         return (placingPlush(in: sample(beat, at: elapsed), at: now), min(next, tossDeadline))
@@ -292,6 +306,26 @@ struct CatRoutine {
         var frame = frame
         if frame.plush == nil { frame.plush = toss?.frame(at: now) ?? restingPlush }
         return frame
+    }
+
+    private mutating func scheduleStroll(at start: Milliseconds) {
+        strollAt = start + Self.strollDuration <= restUntil ? start : nil
+    }
+
+    private func strollDestination() -> Spot {
+        switch spot {
+        case .cushion: return facingLeft ? .leftPillow : .windowCorner
+        case .leftPillow, .windowCorner: return .cushion
+        case .deskEdge: return .deskFar
+        case .deskFar: return .deskEdge
+        case .floor(let x), .compact(let x):
+            let compact = mode == .cat
+            let limits: ClosedRange<CGFloat> = compact ? 27...69 : 38...167
+            let stride: CGFloat = compact ? 15 : 20
+            let step = facingLeft ? -stride : stride
+            let target = limits.contains(x + step) ? x + step : x - step
+            return compact ? .compact(target) : .floor(target)
+        }
     }
 
     private func chooseHabit(daylight: WindowPhase) -> Habit {
@@ -365,6 +399,7 @@ struct CatRoutine {
         case .stretch: append(.stretch)
         case .wash: append(.wash)
         case .scratch: append(.scratch)
+        case .stroll: append(.stroll, to: strollDestination())
         case .knead:
             if let pillow {
                 if waking { append(.rouse) }
@@ -422,8 +457,9 @@ struct CatRoutine {
 
         beats = plan
         currentHabit = habit
-        recent = Array((recent + [habit]).suffix(2))
+        if habit != .stroll { recent = Array((recent + [habit]).suffix(2)) }
         startedAt = now
+        strollAt = nil
         invitation = nil
         manualPlay = onRequest
     }
@@ -469,7 +505,7 @@ struct CatRoutine {
             return CatRoutineFrame(pose: .gaze(pose), placement: beat.placement)
         case .jump:
             return jump(beat, elapsed: elapsed)
-        case .walk:
+        case .walk, .stroll:
             return walk(beat, elapsed: elapsed)
         case .play:
             return play(elapsed: elapsed)
@@ -554,7 +590,9 @@ struct CatRoutine {
         let time = max(0, elapsed - turnTime)
         let progress = unit(time, length: beat.duration - turnTime)
         let travel = 0.62 * progress + 0.38 * smooth(progress)
-        let gait = Int(time / 117) % 4
+        let stepDuration: Milliseconds = if case .stroll = beat.motion { 155 } else { 117 }
+        let gait = Int(time / stepDuration) % 4
+        let strideDuration = stepDuration * 4
         let turn = unit(elapsed, length: max(1, turnTime))
         let pose: CatPose = elapsed < turnTime ? .step(1) : .step(gait)
         return CatRoutineFrame(
@@ -564,7 +602,7 @@ struct CatRoutine {
                 scale: beat.to.scale,
                 facingLeft: turn >= 0.5 ? reverse : beat.facingLeft,
                 stretch: CGSize(width: turns ? 1 - 0.16 * sin(.pi * turn) : 1,
-                                height: 1 + 0.021 * sin(4 * .pi * CGFloat(time % 468) / 468))
+                                height: 1 + 0.021 * sin(4 * .pi * CGFloat(time % strideDuration) / CGFloat(strideDuration)))
             )
         )
     }
@@ -611,7 +649,7 @@ struct CatRoutine {
             return min(beat.duration, (elapsed / step + 1) * step)
         case .look:
             return ([380, 960, 3_140, 3_620] as [Milliseconds]).first { $0 > elapsed } ?? beat.duration
-        case .walk, .crossKeyboard: return min(beat.duration, elapsed + 35)
+        case .walk, .stroll, .crossKeyboard: return min(beat.duration, elapsed + 35)
         case .rub, .pursue: return min(beat.duration, elapsed + 34)
         case .jump:
             let beats: [Milliseconds] = [100, 220, 320, 640, 755, 875]

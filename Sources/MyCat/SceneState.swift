@@ -17,6 +17,7 @@ enum SceneMode: Equatable {
 enum SceneAction: Equatable {
     case pet, feed, glass, person, monitor, keyboard, mouse, yarn, plush, dragArea
     case prop(RoomProp)
+    case gift, workday, box, placeBox(CGPoint), neighbor
 }
 
 enum CatPose: Hashable {
@@ -72,6 +73,7 @@ struct SceneFrame: Equatable {
     let plush: PlushToy
     let sleepEffect: SleepEffect?
     let room: RoomFrame?
+    var visit = VisitFrame()
 }
 
 struct SceneUpdate {
@@ -104,6 +106,8 @@ struct SceneState {
     private var dragging = false
     private var handingOffCat = false
     private var screenWork: ScreenWork
+    private(set) var visits: CatVisits
+    private var lastVisit = VisitFrame()
 
     private var nextBlink: Milliseconds = 0
     private var nextStretch: Milliseconds = 0
@@ -136,7 +140,8 @@ struct SceneState {
 
     var screenKeepsakes: ScreenKeepsakes { screenWork.keepsakes }
 
-    init(mode: SceneMode, quiet: Bool, screenKeepsakes: ScreenKeepsakes = ScreenKeepsakes()) {
+    init(mode: SceneMode, quiet: Bool, screenKeepsakes: ScreenKeepsakes = ScreenKeepsakes(), mementos: CatMementos = CatMementos()) {
+        visits = CatVisits(mementos: mementos)
         self.mode = mode
         self.quiet = quiet
         screenWork = ScreenWork(keepsakes: screenKeepsakes)
@@ -146,12 +151,20 @@ struct SceneState {
     mutating func setVisible(_ visible: Bool, at now: Milliseconds) {
         guard self.visible != visible else { return }
         self.visible = visible
-        resetTransients(at: now)
+        if visits.busy || visits.finishing {
+            visits.visibility(visible, at: now)
+            clearDesktopActivity()
+        } else {
+            visits.reset(at: now)
+            resetTransients(at: now)
+        }
     }
 
     mutating func setMode(_ mode: SceneMode, at now: Milliseconds) {
         guard self.mode != mode else { return }
+        if mode == .room { visits.bringGiftInside(at: now) }
         self.mode = mode
+        visits.reset(at: now)
         resetTransients(at: now)
     }
 
@@ -160,6 +173,7 @@ struct SceneState {
         self.quiet = quiet
         resetAmbient(at: now)
         if quiet {
+            if !visits.busy && !visits.finishing { visits.reset(at: now) }
             clearDesktopActivity()
             keyboardVisitAt = nil
             screenWork.clearEffects()
@@ -167,6 +181,7 @@ struct SceneState {
     }
 
     mutating func setDragging(_ dragging: Bool, at now: Milliseconds) {
+        if dragging { visits.reset(at: now, keepRest: true) }
         self.dragging = dragging
         if mode == .cat {
             nextBlink = now + 16_000
@@ -176,7 +191,7 @@ struct SceneState {
     }
 
     func canHandOffCat(at now: Milliseconds) -> Bool {
-        visible && !dragging && !handingOffCat && story == nil && catMotion == nil && routine.frame(at: now).canInterrupt
+        visible && !visits.busy && !dragging && !handingOffCat && story == nil && catMotion == nil && routine.frame(at: now).canInterrupt
     }
 
     mutating func setCatHandoff(_ active: Bool, at now: Milliseconds) {
@@ -184,18 +199,50 @@ struct SceneState {
         if active { _ = routine.advance(at: now, paused: true) }
     }
 
+    mutating func accountForLateDraw(at now: Milliseconds) { visits.accountForLateDraw(at: now) }
+
+    mutating func setWindowContext(_ scene: WindowScene, day: Int) {
+        visits.setScenery(scene)
+        visits.day = day
+    }
+
+    mutating func pointer(_ point: CGPoint?, at now: Milliseconds) -> Bool {
+        guard visible, !dragging, !handingOffCat, story == nil else { return false }
+        return visits.pointer(point, near: routine.frame(at: now).placement, at: now)
+    }
+
     mutating func perform(_ action: SceneAction, at now: Milliseconds) {
         guard visible else { return }
         expireClips(at: now)
 
+        if action == .workday, mode == .room {
+            if visits.finishing {
+                visits.returnToDesk(at: now)
+            } else {
+                visits.request(.finishWork)
+            }
+            return
+        }
+        guard !visits.finishing else { return }
         switch action {
+        case .gift:
+            if mode == .cat { visits.request(.gift) }
+        case .neighbor:
+            if mode == .room { visits.request(.neighbor) }
+        case .box, .placeBox:
+            guard mode == .room else { return }
+            if case .placeBox(let point) = action { visits.placeBox(point, from: lastVisit, at: now) }
+            else { visits.placeBox(nil, from: lastVisit, at: now) }
+        case .workday: break
         case .pet, .feed:
             guard !handingOffCat, story == nil, !dragging, routine.frame(at: now).canInterrupt else { return }
             guard catMotion == nil else { return }
+            if visits.busy && !visits.watchingNeighbor { return }
             blink = nil
             catMotion = Clip(action: action, start: now, count: action == .pet ? 8 : 16, step: 100)
         case .glass:
             guard mode == .room, !handingOffCat, story == nil else { return }
+            if signal == 3 { visits.reset(at: now) }
             pressGlass(at: now)
         case .monitor:
             guard mode == .room else { return }
@@ -244,7 +291,7 @@ struct SceneState {
     }
 
     mutating func reflect(_ activity: DesktopActivity, at now: Milliseconds) {
-        guard visible, mode == .room, !quiet else { return }
+        guard visible, mode == .room, !quiet, !visits.finishing else { return }
         computerIdle = activity.idle
         secureInput = activity.protected
         if activity.protected {
@@ -287,7 +334,13 @@ struct SceneState {
         let daylight = inRoom ? (windowLight.blend < 0.5 ? windowLight.earlier : windowLight.later) : .dusk
         let typing = manualTyping.frame(at: now) ?? desktopTyping.frame(at: now)
         let mouse = mouseMotion.frame(at: now)
-        let paused = !visible || handingOffCat || (quiet && !routine.invitedToPlay) || (!inRoom && dragging)
+        let before = routine.frame(at: now)
+        let ready = !handingOffCat && !dragging && story == nil && catMotion == nil && before.canInterrupt
+            && (!routine.invitedToPlay || visits.hasInvitation)
+        let visit = visible ? visits.advance(at: now, mode: mode, quiet: quiet || handingOffCat || dragging, ready: ready,
+                                             daylight: daylight, cat: before.placement, pose: before.pose) : (visits.busy || visits.finishing ? lastVisit : VisitFrame())
+        lastVisit = visit
+        let paused = visit.cat != nil || !visible || handingOffCat || (quiet && !routine.invitedToPlay && !(visits.busy && !before.canInterrupt)) || (!inRoom && dragging)
             || ((story != nil || catMotion != nil) && routine.frame(at: now).canInterrupt)
         if inRoom, !paused, !quiet, story == nil, catMotion == nil, deskMotion == nil, mouse == nil, typing == nil,
            let keyboardVisitAt, now >= keyboardVisitAt, routine.visitKeyboard(at: now, daylight: daylight) {
@@ -296,7 +349,7 @@ struct SceneState {
         }
         let routineUpdate = routine.advance(at: now, paused: paused, daylight: daylight)
         let currentCat = routineUpdate.frame
-        if visible && !quiet && story == nil {
+        if visible && !quiet && story == nil && !visits.finishing {
             startAmbientActions(at: now, quietCat: handingOffCat || currentCat.pose != .sit)
         }
 
@@ -305,12 +358,12 @@ struct SceneState {
         let cat = catPose(at: now, routine: currentCat, storyFrame: alarm)
         let crossing = currentCat.keyboardPass
         if crossing == nil { keyboardPawPrinted = false }
-        let catAtKeyboard = visible && !quiet && !handingOffCat && storyFrame == nil && catMotion == nil ? crossing : nil
+        let catAtKeyboard = visit.cat == nil && visible && !quiet && !handingOffCat && storyFrame == nil && catMotion == nil ? crossing : nil
         if catAtKeyboard?.pawDown == true && !keyboardPawPrinted {
             screenWork.printPaw(at: now)
             keyboardPawPrinted = true
         }
-        let typingOnScreen = visible && inRoom && storyFrame == nil && deskMotion == nil
+        let typingOnScreen = !visits.finishing && visible && inRoom && storyFrame == nil && deskMotion == nil
             && catAtKeyboard == nil && mouse == nil
         if typingOnScreen, let stroke = typing?.strokeAt { screenWork.handleStroke(stroke, at: now) }
         let monitor = screenWork.update(at: now, typing: typingOnScreen && typing != nil,
@@ -322,8 +375,9 @@ struct SceneState {
         let placement = catPlacement(currentCat.placement, alarmFrame: alarm)
         let sleepEffect = !handingOffCat && catMotion == nil && alarm == nil && visible && !quiet && (inRoom || !dragging)
             ? currentCat.sleepEffect : nil
-        let frame = SceneFrame(cat: cat, catPlacement: placement, plush: currentCat.plush ?? routine.restingPlush,
-                               sleepEffect: sleepEffect, room: room)
+        let shownPose = visits.watchingNeighbor && catMotion != nil ? cat : visit.cat?.pose ?? cat
+        let frame = SceneFrame(cat: shownPose, catPlacement: visit.cat?.placement ?? placement, plush: currentCat.plush ?? routine.restingPlush,
+                               sleepEffect: visit.cat == nil ? sleepEffect : nil, room: room, visit: visit)
         guard visible else { return SceneUpdate(frame: frame, deadline: nil, leeway: 0) }
 
         var deadline: Milliseconds?
@@ -338,6 +392,8 @@ struct SceneState {
             }
         }
 
+        if visits.finishing { return SceneUpdate(frame: frame, deadline: visits.deadline, leeway: 4) }
+        if !handingOffCat && !dragging { schedule(visits.deadline, urgent: true) }
         schedule(story?.nextFrame(at: now), urgent: true)
         schedule(yarnRoll?.nextFrame(at: now), urgent: true)
         schedule(catMotion?.nextFrame(at: now), urgent: true)
@@ -520,7 +576,7 @@ struct SceneState {
         }
         return RoomFrame(
             light: windowLight,
-            movingClouds: visible && !quiet,
+            movingClouds: visible && !quiet && !visits.finishing,
             signal: now < signalFlashUntil || storyFrame != nil ? 3 : signal,
             saucer: story.map { SkyFlight(start: $0.start, duration: $0.end - $0.start) },
             airplane: airplane,

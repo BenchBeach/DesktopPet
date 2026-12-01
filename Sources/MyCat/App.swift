@@ -38,6 +38,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let scheduler = FrameScheduler()
     private let defaults = UserDefaults.standard
     private var state: SceneState
+    private var savedMementos: CatMementos
     private var savedScreenKeepsakes: ScreenKeepsakes
     private var activitySampler = ActivitySampler()
     private var followsInput: Bool
@@ -53,6 +54,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private let modeItem = NSMenuItem()
     private let feedItem = NSMenuItem()
+    private var pendingMenuVisit: SceneAction?
+    private let workdayItem = NSMenuItem()
+    private let giftItem = NSMenuItem()
+    private let neighborItem = NSMenuItem()
     private let quietItem = NSMenuItem()
     private let inputItem = NSMenuItem()
     private let passItem = NSMenuItem()
@@ -68,7 +73,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let drawing = (UserDefaults.standard.object(forKey: "screenDrawing") as? Int).flatMap(ScreenStamp.init(rawValue:))
         let keepsakes = ScreenKeepsakes(drawing: drawing, paw: UserDefaults.standard.bool(forKey: "screenPaw"))
         savedScreenKeepsakes = keepsakes
-        state = SceneState(mode: mode, quiet: UserDefaults.standard.bool(forKey: "quiet"), screenKeepsakes: keepsakes)
+        let mementos = UserDefaults.standard.data(forKey: "catMementos").flatMap {
+            try? JSONDecoder().decode(CatMementos.self, from: $0)
+        } ?? CatMementos()
+        savedMementos = mementos
+        state = SceneState(mode: mode, quiet: UserDefaults.standard.bool(forKey: "quiet"), screenKeepsakes: keepsakes, mementos: mementos)
         followsInput = followInputOnLaunch || UserDefaults.standard.bool(forKey: "followInput")
         roomScale = RoomScale(rawValue: UserDefaults.standard.integer(forKey: "roomScale")) ?? .standard
         let appearance = RoomAppearance(
@@ -95,6 +104,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.isRestorable = false
         panel.contentView = scene
         panel.delegate = self
+        panel.acceptsMouseMovedEvents = true
+        state.setWindowContext(appearance.window, day: localDay(Date()))
+        scene.onPointer = { [weak self] point in
+            guard let self, self.isPlayable, !self.panel.ignoresMouseEvents else { return }
+            let now = FrameScheduler.now
+            if self.state.pointer(point, at: now) { self.refresh(at: now) }
+        }
 
         scene.onAction = { [weak self] action in self?.perform(action) }
         scene.onDrag = { [weak self] dragging in self?.dragChanged(dragging) }
@@ -206,6 +222,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private var selectedCoat: CatCoat { pendingCoat ?? handoff?.coat ?? appearance.coat }
 
+    private func localDay(_ date: Date) -> Int {
+        Calendar.autoupdatingCurrent.ordinality(of: .day, in: .era, for: date) ?? 0
+    }
+
     private func refresh(at now: Milliseconds = FrameScheduler.now) {
         let visible = isPlayable
         if !visible {
@@ -216,18 +236,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         state.setVisible(visible, at: now)
         if visible && state.mode == .room {
             if now >= (nextWindowLight ?? 0) {
-                let sample = WindowLight.reading(Date())
+                let date = Date()
+                state.setWindowContext(appearance.window, day: localDay(date))
+                let sample = WindowLight.reading(date)
                 state.setWindowLight(sample.light)
                 nextWindowLight = now + sample.next
             }
         } else {
             nextWindowLight = nil
         }
-        let trackInput = visible && state.mode == .room && followsInput && !state.quiet
+        let trackInput = visible && state.mode == .room && followsInput && !state.quiet && !state.visits.finishing
         if let activity = activitySampler.poll(at: now, enabled: trackInput) {
             state.reflect(activity, at: now)
         } else if !trackInput {
             state.clearDesktopActivity()
+        }
+        if visible { state.accountForLateDraw(at: now) }
+        if visible, let pendingMenuVisit {
+            self.pendingMenuVisit = nil
+            state.perform(pendingMenuVisit, at: now)
         }
         let update = state.update(at: now)
         scene.render(update.frame)
@@ -238,6 +265,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } else if update.deadline == nil {
                 finishCatHandoff(at: now, applyPending: true)
             }
+        }
+        if state.visits.mementos != savedMementos, let data = try? JSONEncoder().encode(state.visits.mementos) {
+            defaults.set(data, forKey: "catMementos")
+            savedMementos = state.visits.mementos
         }
         let keepsakes = state.screenKeepsakes
         if savedScreenKeepsakes != keepsakes {
@@ -316,6 +347,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(.separator())
         add(modeItem, "展开小房间", action: #selector(toggleMode), to: menu)
         add(feedItem, "喂小鱼", action: #selector(feed), to: menu)
+        add(giftItem, "请猫找件礼物", action: #selector(findGift), to: menu)
+        add(neighborItem, "看看窗外的邻居", action: #selector(visitNeighbor), to: menu)
+        add(workdayItem, "今天收工", action: #selector(workday), to: menu)
         menu.addItem(.separator())
         add(quietItem, "安静模式", action: #selector(toggleQuiet), to: menu)
         add(inputItem, "跟随电脑键鼠", action: #selector(toggleInput), to: menu)
@@ -344,7 +378,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         inputItem.state = followsInput ? .on : .off
         passItem.state = panel.ignoresMouseEvents ? .on : .off
         visibilityItem.title = requestedVisible ? "隐藏" : "显示"
-        feedItem.isEnabled = isPlayable && handoff == nil
+        let interactive = isPlayable && handoff == nil
+        feedItem.isEnabled = interactive && !state.visits.finishing
+        giftItem.isHidden = state.mode != .cat
+        let canVisit = requestedVisible && screensAwake && sessionActive && handoff == nil
+        giftItem.isEnabled = canVisit
+        neighborItem.isHidden = state.mode != .room
+        neighborItem.isEnabled = canVisit && !state.visits.finishing
+        workdayItem.title = state.visits.finishing ? "回到书桌" : "今天收工"
+        if state.visits.returningToDesk { workdayItem.title = "正在回到书桌…" }
+        workdayItem.isEnabled = canVisit && !state.visits.returningToDesk
         preferences?.sync(quiet: state.quiet, followsInput: followsInput, passesMouse: panel.ignoresMouseEvents,
                           size: roomScale, appearance: RoomAppearance(window: appearance.window, coat: selectedCoat))
     }
@@ -375,6 +418,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             appearance.window = value
             defaults.set(value.rawValue, forKey: "windowScene")
             scene.applyAppearance(appearance)
+            state.setWindowContext(value, day: localDay(Date()))
+            refresh()
         case .coat(let value):
             guard value != selectedCoat else { return }
             pendingCoat = value == (handoff?.coat ?? appearance.coat) ? nil : value
@@ -451,6 +496,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         placement = nil
         defaults.removeObject(forKey: "placement")
         placeWindow()
+    }
+
+    private func playMenuVisit(_ action: SceneAction) {
+        pendingMenuVisit = action
+        panel.orderFrontRegardless()
+        refresh()
+    }
+
+    @objc private func findGift() { playMenuVisit(.gift) }
+    @objc private func visitNeighbor() { playMenuVisit(.neighbor) }
+    @objc private func workday() {
+        if state.mode == .cat { toggleMode() }
+        playMenuVisit(.workday)
+        updateMenu()
     }
 
     @objc private func feed() { perform(.feed) }

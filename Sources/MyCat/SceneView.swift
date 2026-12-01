@@ -75,6 +75,15 @@ private final class RoomLayers {
     private let deskShadow: CALayer
     private let plushShadow: CALayer
     private let ball: CALayer
+    private let chair = makeLayer(image: VisitArtwork.emptyChair())
+    private let walker = makeLayer(image: Artwork.asset("ClockOut", width: 224, height: 360))
+    private let headphones = makeLayer(image: VisitArtwork.headphones)
+    private let balcony = makeLayer(image: VisitArtwork.balcony)
+    private let neighbor = makeLayer()
+    private let night = CAGradientLayer()
+    private let neighborImages = [false, true].map { dog in
+        (0..<(dog ? 2 : 7)).map { VisitArtwork.neighbor(dog: dog, step: $0) }
+    }
     private let screenDim: CALayer
     private let battery: CALayer
     private let padlock: CALayer
@@ -120,7 +129,7 @@ private final class RoomLayers {
         airplane.bounds = CGRect(x: 0, y: 0, width: 19, height: 8)
         ship.isHidden = true
         airplane.isHidden = true
-        for layer in [screenSky, signal, airplane, ship] { sky.addSublayer(layer) }
+        for layer in [balcony, neighbor, screenSky, signal, airplane, ship] { sky.addSublayer(layer) }
 
         windowGlow = makeLayer(image: atlas.image)
         screen = makeLayer()
@@ -142,10 +151,20 @@ private final class RoomLayers {
         let cushionShadow = makeLayer(image: atlas.image)
         for layer in [
             windowGlow, screen, cursor, transmission, screenDim, battery, padlock, props.root, keyboard, mouse,
-            cushionShadow, person, deskShadow, plushShadow, ball
+            cushionShadow, chair, person, walker, headphones, deskShadow, plushShadow, ball, night
         ] {
             root.addSublayer(layer)
         }
+        chair.frame = layerRect(RoomLayout.person, height: RoomLayout.size.height)
+        night.frame = root.bounds
+        night.colors = [CGColor(red: 0.07, green: 0.06, blue: 0.16, alpha: 0.68),
+                        CGColor(red: 0.1, green: 0.09, blue: 0.2, alpha: 0)]
+        night.locations = [0.1, 0.63]
+        night.startPoint = CGPoint(x: 0.5, y: 0)
+        night.endPoint = CGPoint(x: 0.5, y: 1)
+        let silhouette = makeLayer(image: background)
+        silhouette.frame = root.bounds
+        night.mask = silhouette
         place(cushionShadow, .cushionShadow, x: 34, y: 90.5)
     }
 
@@ -154,7 +173,7 @@ private final class RoomLayers {
         previousScreenSky = nil
     }
 
-    func render(_ frame: RoomFrame) {
+    func render(_ frame: RoomFrame, visit: VisitFrame) {
         window.render(light: frame.light, moving: frame.movingClouds)
         let beacon = window.scene.signalPosition
         place(signal, .signal(frame.signal), x: beacon.x, y: beacon.y, inSky: true)
@@ -187,7 +206,12 @@ private final class RoomLayers {
             cursor.isHidden = true
         }
         place(transmission, frame.beam ? .transmission : nil, x: display.maxX - 11.5, y: display.minY + 1.5)
-        fade(screenDim, to: frame.screenIdle ? 0.68 : 0, duration: 0.27)
+        if visit.headphoneTravel != nil {
+            screenDim.removeAnimation(forKey: "fade")
+            screenDim.opacity = max(frame.screenIdle ? 0.68 : 0, Float(visit.screenFade))
+        } else {
+            fade(screenDim, to: frame.screenIdle ? 0.68 : 0, duration: 0.27)
+        }
         place(battery, frame.lowPower ? .battery : nil, x: display.maxX - 9, y: display.maxY - 6)
         place(padlock, frame.secureInput ? .padlock : nil, x: display.minX + 3, y: display.midY + 2)
         if previousProps != frame.props {
@@ -196,7 +220,46 @@ private final class RoomLayers {
         }
         place(keyboard, .keyboard(frame.keyLight), in: RoomLayout.keyboard)
         place(mouse, .mouse(frame.mousePressed), in: RoomLayout.mouse)
-        placePerson(frame.person)
+        placePerson(visit.headphoneTravel != nil ? .look : frame.person)
+        person.opacity = Float(1 - visit.personLeaving)
+        chair.opacity = Float(visit.personLeaving)
+        walker.isHidden = visit.walkingPerson == nil
+        if let tile = visit.walkingPerson {
+            walker.contentsRect = CGRect(x: CGFloat(tile % 2) / 2, y: CGFloat(1 - tile / 2) / 2, width: 0.5, height: 0.5)
+            walker.bounds = CGRect(x: 0, y: 0, width: 56, height: 90)
+            walker.position = CGPoint(x: 119 + visit.walkingX, y: 52 + visit.walkingLift)
+            walker.setAffineTransform(CGAffineTransform(scaleX: visit.returning && visit.walkingX > 0.2 ? -1 : 1, y: 1))
+            walker.opacity = Float(visit.walkingOpacity)
+        }
+        night.opacity = Float(visit.nightShade)
+        headphones.isHidden = visit.headphoneTravel == nil
+        if let t = visit.headphoneTravel {
+            headphones.frame = layerRect(CGRect(x: 100 + 15 * t, y: 51 + 20 * t - sin(t * .pi) * 4,
+                                                width: 7, height: 5), height: RoomLayout.size.height)
+        }
+        balcony.isHidden = window.scene == .countryside
+        if !balcony.isHidden {
+            let feet = window.scene.neighborRect(step: 0).maxY - 1
+            balcony.frame = layerRect(CGRect(x: 0, y: feet - 4.5, width: 28, height: 9),
+                                      height: RoomLayout.glass.height)
+        }
+        neighbor.isHidden = visit.neighborStep == nil
+        if let step = visit.neighborStep {
+            let dog = window.scene == .countryside
+            neighbor.contents = neighborImages[dog ? 1 : 0][step]
+            let area = window.scene.neighborRect(step: 0).offsetBy(dx: visit.neighborOffset, dy: 0)
+            neighbor.bounds = CGRect(origin: .zero, size: area.size)
+            neighbor.position = CGPoint(x: area.midX, y: RoomLayout.glass.height - area.midY)
+            neighbor.setAffineTransform(CGAffineTransform(scaleX: visit.neighborLeft ? -1 : 1, y: 1))
+            let light = frame.light
+            let nightWeight = (light.earlier == .night ? 1 - light.blend : 0) + (light.later == .night ? light.blend : 0)
+            neighbor.opacity = Float(0.97 - 0.12 * nightWeight)
+        }
+        if visit.darkScreen {
+            cursor.isHidden = true
+            battery.isHidden = true
+            padlock.isHidden = true
+        }
         place(ball, .yarn(frame.ball.turn), x: frame.ball.x - 4.5, y: 69)
     }
 
@@ -338,6 +401,7 @@ private final class RoomLayers {
 @MainActor
 final class SceneView: NSView {
     var onAction: ((SceneAction) -> Void)?
+    var onPointer: ((CGPoint?) -> Void)?
     var onDrag: ((Bool) -> Void)?
     var onContextMenu: ((NSEvent) -> Void)?
     private let stage = CALayer()
@@ -348,11 +412,19 @@ final class SceneView: NSView {
     private let sleepEffect = makeLayer()
     private var room: RoomLayers?
     private var previousFrame: SceneFrame?
+    private let gift = makeLayer()
+    private let box = makeLayer()
+    private let tail = makeLayer()
+    private let giftImages = [CatGift.leaf: VisitArtwork.gift(.leaf), .receipt: VisitArtwork.gift(.receipt)]
+    private let boxes = [VisitArtwork.box(inverted: false), VisitArtwork.box(inverted: true)]
+    private var previewBox: CatBox?
+    private var pointerArea: NSTrackingArea?
 
     private struct Press {
         let action: SceneAction
         let screenPoint: CGPoint
         let origin: CGPoint
+        var grabOffset = CGPoint.zero
         var moved = false
         var dragging = false
     }
@@ -381,6 +453,12 @@ final class SceneView: NSView {
         sleepEffect.isHidden = true
         sleepEffect.zPosition = 4
         stage.addSublayer(sleepEffect)
+        for prop in [gift, box, tail] {
+            prop.zPosition = 4
+            prop.isHidden = true
+            stage.addSublayer(prop)
+        }
+        tail.contents = appearance.coat.tint(VisitArtwork.tail)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("MyCat")
@@ -408,6 +486,7 @@ final class SceneView: NSView {
         CATransaction.setDisableActions(true)
         if roomAppearance.window != appearance.window { room?.setWindowScene(appearance.window) }
         if roomAppearance.coat != appearance.coat {
+            tail.contents = appearance.coat.tint(VisitArtwork.tail)
             cat.artwork = artwork ?? CatArtwork(coat: appearance.coat)
         }
         roomAppearance = appearance
@@ -439,7 +518,9 @@ final class SceneView: NSView {
                 room = newRoom
                 fitStage()
             }
-            if frame.room != previousFrame?.room { room?.render(roomFrame) }
+            if frame.room != previousFrame?.room || frame.visit != previousFrame?.visit {
+                room?.render(roomFrame, visit: frame.visit)
+            }
             if !cat.layer.isHidden, frame.catPlacement != previousFrame?.catPlacement { room?.placeCatShadow(frame.catPlacement) }
             if frame.plush != previousFrame?.plush { room?.placePlushShadow(frame.plush) }
         } else if let room {
@@ -467,21 +548,76 @@ final class SceneView: NSView {
         } else if !sleepEffect.isHidden {
             sleepEffect.isHidden = true
         }
+        gift.isHidden = frame.visit.gift == nil
+        if let kind = frame.visit.gift, let center = frame.visit.giftCenter {
+            gift.contents = giftImages[kind]
+            gift.bounds = CGRect(x: 0, y: 0, width: kind == .receipt ? 5.5 : 8, height: kind == .receipt ? 7.5 : 6)
+            gift.position = CGPoint(x: center.x, y: mode.canvas.height - center.y)
+            gift.opacity = Float(frame.visit.giftOpacity)
+            gift.setAffineTransform(CGAffineTransform(rotationAngle: frame.visit.giftAngle))
+        }
+        cat.layer.opacity = Float(1 - frame.visit.concealment)
+        drawBox(previewBox ?? frame.visit.box, tailVisible: previewBox == nil && frame.visit.underBox)
+        if previewBox == nil {
+            box.setAffineTransform(CGAffineTransform(rotationAngle: frame.visit.boxTilt))
+            tail.opacity = Float(frame.visit.concealment)
+        }
         previousFrame = frame
         CATransaction.commit()
     }
 
+    private func drawBox(_ value: CatBox?, tailVisible: Bool) {
+        box.isHidden = value == nil
+        tail.isHidden = !tailVisible
+        guard let value else { return }
+        box.contents = boxes[value.inverted ? 1 : 0]
+        box.bounds = CGRect(origin: .zero, size: value.rect.size)
+        box.position = CGPoint(x: value.rect.midX, y: RoomLayout.size.height - value.rect.midY)
+        box.setAffineTransform(CGAffineTransform(rotationAngle: 0))
+        tail.frame = layerRect(CGRect(x: value.rect.maxX - 2, y: value.feet.y - 5, width: 8, height: 5),
+                               height: RoomLayout.size.height)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointerArea { removeTrackingArea(pointerArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseMoved, .mouseEnteredAndExited],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        pointerArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if press == nil { onPointer?(canvasPoint(event.locationInWindow)) }
+    }
+
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseExited(with event: NSEvent) { onPointer?(nil) }
+
     func cancelPress() {
         press = nil
+        if previewBox != nil {
+            previewBox = nil
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            drawBox(previousFrame?.visit.box, tailVisible: previousFrame?.visit.underBox == true)
+            CATransaction.commit()
+        }
+        onPointer?(nil)
     }
 
     override func mouseDown(with event: NSEvent) {
         guard let window else { return }
+        onPointer?(nil)
         press = Press(
             action: action(at: event.locationInWindow),
             screenPoint: window.convertPoint(toScreen: event.locationInWindow),
             origin: window.frame.origin
         )
+        if press?.action == .box, let box = previousFrame?.visit.box {
+            let point = canvasPoint(event.locationInWindow)
+            press?.grabOffset = CGPoint(x: box.feet.x - point.x, y: box.feet.y - point.y)
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -502,6 +638,16 @@ final class SceneView: NSView {
             }
         }
         self.press = press
+        if press.moved, press.action == .box, var value = previousFrame?.visit.box {
+            let point = canvasPoint(event.locationInWindow)
+            value.move(to: CGPoint(x: point.x + press.grabOffset.x, y: point.y + press.grabOffset.y))
+            previewBox = value
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            drawBox(value, tailVisible: false)
+            CATransaction.commit()
+            return
+        }
         guard press.dragging else { return }
         let scale = window.backingScaleFactor
         let origin = CGPoint(
@@ -514,7 +660,10 @@ final class SceneView: NSView {
     override func mouseUp(with event: NSEvent) {
         guard let press else { return }
         self.press = nil
-        if press.dragging {
+        if let previewBox {
+            self.previewBox = nil
+            onAction?(.placeBox(previewBox.feet))
+        } else if press.dragging {
             onDrag?(false)
         } else if !press.moved, let window {
             let current = window.convertPoint(toScreen: event.locationInWindow)
@@ -534,15 +683,20 @@ final class SceneView: NSView {
         stage.setAffineTransform(CGAffineTransform(scaleX: bounds.width / canvas.width, y: bounds.height / canvas.height))
     }
 
-    private func action(at windowPoint: CGPoint) -> SceneAction {
-        guard let frame = previousFrame else { return .dragArea }
+    private func canvasPoint(_ windowPoint: CGPoint) -> CGPoint {
         let point = convert(windowPoint, from: nil)
         let canvas = mode.canvas
-        let canvasPoint = CGPoint(
+        return CGPoint(
             x: point.x * canvas.width / bounds.width,
             y: (bounds.height - point.y) * canvas.height / bounds.height
         )
+    }
+
+    private func action(at windowPoint: CGPoint) -> SceneAction {
+        guard let frame = previousFrame else { return .dragArea }
+        let canvasPoint = canvasPoint(windowPoint)
         if let room = frame.room {
+            if !frame.visit.darkScreen, frame.visit.box?.rect.contains(canvasPoint) == true { return .box }
             return RoomLayout.hit(at: canvasPoint, cat: frame.catPlacement, ball: room.ball, plush: frame.plush)
         }
         return CompactLayout.hit(at: canvasPoint, cat: frame.catPlacement, plush: frame.plush)

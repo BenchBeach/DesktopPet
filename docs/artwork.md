@@ -6,6 +6,7 @@
 | --- | --- |
 | [DuskRoom.png](../support/Art/DuskRoom.png) | 透明轮廓的拱窗、软垫、带大屏的书桌与地台 |
 | [Tabby.png](../support/Art/Tabby.png) | 坐姿、闭眼、趴睡、抱起、受惊及弓背歪头 |
+| [ClockOut.png](../support/Art/ClockOut.png) | 人物起身、站定与两步走路；四张透明画格以鞋底为共同基线 |
 | [Person.png](../support/Art/Person.png) | 四种完整坐姿，包含双腿、鞋和椅轮 |
 | [AppIcon.icns](../support/AppIcon.icns) | 以橘猫和拱窗组合的 macOS 应用图标 |
 | [CatLife.png](../support/Art/CatLife.png) | 睡醒伸展、四步步态、起跳落地和拨毛线球 |

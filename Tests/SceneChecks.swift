@@ -10,6 +10,7 @@ enum SceneChecks {
         ambientAndVisibility()
         catLifeAndPlane()
         compactCatLife()
+        idleStrolls()
         catHandoff()
         desktopReflection()
         mouseHand()
@@ -23,6 +24,7 @@ enum SceneChecks {
         timeOfDay()
         artAndLayout()
         roomAppearance()
+        lifeWithTheCat()
         print("MyCat scene checks passed.")
     }
 
@@ -31,6 +33,117 @@ enum SceneChecks {
             print("SceneChecks.swift:\(line): check failed")
             exit(1)
         }
+    }
+
+    private static func lifeWithTheCat() {
+        var state = SceneState(mode: .cat, quiet: true)
+        state.setWindowContext(.metropolis, day: 100)
+        state.setVisible(true, at: 0)
+        let rest = state.update(at: 0).frame.catPlacement
+        let nose = CGPoint(x: rest.paws.x + 10, y: rest.paws.y - 19)
+        expect(state.pointer(nose, at: 0))
+        expect(state.update(at: 100).deadline == 850)
+        expect(state.pointer(nil, at: 300))
+        expect(state.update(at: 850).frame.visit.cat == nil)
+        expect(state.pointer(nose, at: 900))
+        _ = state.update(at: 1_750)
+        let nuzzle = state.update(at: 2_750).frame
+        expect(nuzzle.cat == .rub(1))
+        _ = state.pointer(CGPoint(x: nose.x + 7, y: nose.y), at: 2_800)
+        let firstStep = state.update(at: 2_840).frame.catPlacement.paws.x
+        let followed = state.update(at: 3_200).frame.catPlacement.paws.x
+        expect(firstStep >= nuzzle.catPlacement.paws.x && firstStep < followed)
+        expect(state.update(at: 5_050).frame.catPlacement == rest)
+
+        state.perform(.gift, at: 6_000)
+        let airborne = state.update(at: 6_000).frame.visit
+        let fallen = state.update(at: 7_600).frame.visit
+        expect(airborne.giftCenter!.y < fallen.giftCenter!.y && fallen.gift == .receipt)
+        expect(state.visits.mementos.gift == nil)
+        let carry = state.update(at: 12_000).frame.visit
+        expect(carry.giftCenter!.y < fallen.giftCenter!.y && carry.giftCenter!.x < fallen.giftCenter!.x)
+        let delivered = state.update(at: 15_600).frame.visit
+        expect(state.visits.mementos.gift == .receipt)
+        expect(state.update(at: 16_000).frame.visit.giftCenter == delivered.giftCenter)
+        state.setMode(.room, at: 16_200)
+        expect(state.update(at: 16_200).frame.visit.gift == .receipt)
+
+        state.perform(.placeBox(CGPoint(x: 48, y: 83)), at: 17_000)
+        _ = state.update(at: 17_000)
+        let inside = state.update(at: 20_000).frame
+        expect(inside.visit.box?.onCushion == true && inside.cat == .crouch)
+        state.perform(.placeBox(CGPoint(x: 158, y: 111)), at: 20_300)
+        let moved = state.update(at: 20_300).frame
+        expect(moved.catPlacement.paws == inside.catPlacement.paws)
+        state.perform(.box, at: 20_300)
+        _ = state.update(at: 20_300)
+        let crossing = state.update(at: 22_600).frame
+        expect(abs(crossing.catPlacement.paws.y - PlushToy.floorY) < 1)
+        let under = state.update(at: 25_500).frame.visit
+        expect(under.underBox && under.box?.onCushion == false)
+        _ = state.update(at: 34_000)
+
+        state.perform(.neighbor, at: 35_000)
+        let entry = state.update(at: 35_000).frame.visit
+        expect(entry.neighborOffset < -20)
+        expect(state.update(at: 38_000).frame.visit.neighborOffset == 0)
+        state.setVisible(false, at: 39_000)
+        expect(state.update(at: 239_000).deadline == nil)
+        state.setVisible(true, at: 240_000)
+        expect(state.update(at: 240_000).frame.visit.neighborOffset == 0)
+        expect(state.update(at: 250_000).frame.visit.neighborOffset == 0)
+        expect(state.update(at: 255_000).frame.visit.neighborOffset < -20)
+        expect(state.update(at: 256_000).frame.visit.neighborStep == nil)
+        let saved = try! JSONEncoder().encode(state.visits.mementos)
+        let restored = try! JSONDecoder().decode(CatMementos.self, from: saved)
+        expect(restored == state.visits.mementos)
+        var tomorrow = SceneState(mode: .room, quiet: true, mementos: restored)
+        tomorrow.setVisible(true, at: 0)
+        tomorrow.setWindowContext(.metropolis, day: 101)
+        tomorrow.perform(.neighbor, at: 0)
+        _ = tomorrow.update(at: 0)
+        expect(tomorrow.update(at: 6_200).frame.cat == .bat)
+        expect(tomorrow.update(at: 7_800).frame.visit.neighborStep == 1)
+        tomorrow.perform(.workday, at: 8_100)
+        _ = tomorrow.update(at: 8_100)
+        expect(tomorrow.update(at: 9_000).frame.visit.neighborLeft)
+        _ = tomorrow.update(at: 9_400)
+        _ = tomorrow.update(at: 9_401)
+        expect(tomorrow.visits.finishing)
+
+        state.perform(.workday, at: 257_000)
+        _ = state.update(at: 257_000)
+        let fading = state.update(at: 259_500).frame.visit
+        expect(fading.screenFade > 0 && fading.screenFade < 1)
+        expect(state.update(at: 262_100).frame.visit.walkingPerson != nil)
+        expect(state.update(at: 264_000).frame.cat == .leap)
+        let done = state.update(at: 269_000)
+        expect(done.frame.cat == .nap && done.frame.visit.personLeaving == 1 && done.deadline == nil)
+        state.perform(.workday, at: 270_000)
+        let waking = state.update(at: 270_000)
+        expect(waking.frame.catPlacement == done.frame.catPlacement && waking.frame.visit.darkScreen)
+        expect(state.update(at: 273_500).frame.visit.walkingPerson != nil)
+        expect(!state.update(at: 276_000).frame.visit.darkScreen && !state.visits.finishing)
+
+        var delayed = SceneState(mode: .room, quiet: true)
+        delayed.setVisible(true, at: 0)
+        delayed.perform(.neighbor, at: 0)
+        _ = delayed.update(at: 0)
+        delayed.accountForLateDraw(at: 90_000)
+        let firstDraw = delayed.update(at: 90_000)
+        expect(firstDraw.frame.visit.neighborStep != nil && firstDraw.frame.visit.neighborOffset < -20)
+        expect(delayed.update(at: 94_000).frame.visit.neighborOffset == 0)
+
+        var automatic = SceneState(mode: .cat, quiet: false)
+        automatic.setVisible(true, at: 0)
+        expect(automatic.update(at: 65_000).frame.visit.gift == .leaf)
+        _ = automatic.update(at: 70_000)
+        automatic.setMode(.room, at: 70_500)
+        expect(automatic.update(at: 70_500).frame.visit.gift == .leaf)
+        automatic.setWindowContext(.countryside, day: 1)
+        let dog = automatic.update(at: 130_500).frame.visit
+        expect(dog.neighborStep != nil && dog.neighborOffset < -20)
+        expect(automatic.update(at: 150_000).frame.visit.neighborOffset > 55)
     }
 
     private static func storyAndCooldown() {
@@ -186,6 +299,35 @@ enum SceneChecks {
         expect(quiet.update(at: 8_100).frame.cat == .pet(0))
         quiet.setVisible(false, at: 8_200)
         expect(quiet.update(at: 8_200).deadline == nil)
+    }
+
+    private static func idleStrolls() {
+        var room = CatRoutine(chooseIndex: { _ in 0 })
+        room.reset(at: 0)
+        let waiting = room.advance(at: 0, paused: false)
+        expect(waiting.frame.pose == .sit && waiting.deadline == 2_300)
+        expect(room.advance(at: 2_300, paused: false).frame.pose == .step(0))
+        let walking = room.advance(at: 2_840, paused: false).frame
+        expect(walking.placement.paws.x > waiting.frame.placement.paws.x)
+        expect(walking.placement.paws.y == waiting.frame.placement.paws.y)
+        let finished = room.advance(at: 3_380, paused: false)
+        expect(finished.frame.pose == .sit && finished.frame.placement.paws.x > walking.placement.paws.x)
+        expect(finished.deadline == 4_300)
+        expect(room.advance(at: 4_300, paused: false).frame.pose == .nap)
+
+        var compact = CatRoutine(chooseIndex: { _ in 0 })
+        compact.reset(at: 0, mode: .cat)
+        _ = compact.advance(at: 1_800, paused: false)
+        let resting = compact.advance(at: 3_400, paused: false)
+        expect(resting.frame.pose == .sit && resting.deadline == 5_700)
+        expect(compact.advance(at: 4_000, paused: true).deadline == nil)
+        expect(compact.advance(at: 7_000, paused: false).deadline == 8_700)
+        expect(compact.advance(at: 8_700, paused: false).frame.pose == .step(0))
+        let strolling = compact.advance(at: 9_240, paused: false).frame
+        expect(strolling.placement.paws.x > resting.frame.placement.paws.x)
+        expect(CGRect(origin: .zero, size: CompactLayout.size).contains(strolling.placement.frame))
+        let parked = compact.advance(at: 9_780, paused: false)
+        expect(parked.frame.pose == .sit && parked.deadline == 12_000)
     }
 
     private static func catHandoff() {

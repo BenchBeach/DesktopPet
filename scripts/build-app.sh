@@ -16,7 +16,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Art"
 install -m 755 "$binary_dir/MyCat" "$app/Contents/MacOS/MyCat"
 /usr/bin/strip -S "$app/Contents/MacOS/MyCat"
 cp support/Art/DuskRoom.png support/Art/Tabby.png support/Art/Person.png \
-    support/Art/CatLife.png support/Art/CatHabits.png support/Art/CatFloor.png support/Art/CatPlay.png \
+    support/Art/ClockOut.png support/Art/CatLife.png support/Art/CatHabits.png support/Art/CatFloor.png support/Art/CatPlay.png \
     support/Art/WindowCity.png support/Art/WindowFields.png "$app/Contents/Resources/Art/"
 cp support/AppIcon.icns "$app/Contents/Resources/"
 cp support/Info.plist "$app/Contents/Info.plist"

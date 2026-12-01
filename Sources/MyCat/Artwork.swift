@@ -536,7 +536,7 @@ enum Artwork {
         return atlas.makeAtlas()
     }
 
-    private static func asset(_ name: String, width: Int, height: Int) -> CGImage {
+    static func asset(_ name: String, width: Int, height: Int) -> CGImage {
         let file = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Art")
             ?? URL(fileURLWithPath: "support/Art").appendingPathComponent(name + ".png")
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
