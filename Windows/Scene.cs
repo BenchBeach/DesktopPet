@@ -123,7 +123,7 @@ namespace MyCat {
             }
             InvalidateVisual();
         }
-        public void Drop(Target target) {
+        public void DropProp(Target target) {
             if (target == Target.Plush) {
                 MovingToy = false;
                 Toy.Y = prefs.Compact ? 40 : 108.4;

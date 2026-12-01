@@ -22,9 +22,19 @@ try {
     Compress-Archive -LiteralPath $exe -DestinationPath $tempZip
     $verify = Join-Path $stage 'extracted'
     Expand-Archive -LiteralPath $tempZip -DestinationPath $verify
-    $smoke = Start-Process -FilePath (Join-Path $verify 'MyCat.exe') -ArgumentList '--smoke-test' -PassThru -RedirectStandardError (Join-Path $stage 'errors.txt')
-    if (-not $smoke.WaitForExit(90000)) { $smoke.Kill(); throw 'Windows smoke test timed out' }
-    if ($smoke.ExitCode -ne 0) { throw ("Windows smoke test failed: " + (Get-Content (Join-Path $stage 'errors.txt') -Raw)) }
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = Join-Path $verify 'MyCat.exe'
+    $start.WorkingDirectory = $verify
+    $start.Arguments = '--smoke-test'
+    $start.UseShellExecute = $false
+    $smoke = [Diagnostics.Process]::Start($start)
+    try {
+        if (-not $smoke.WaitForExit(90000)) { $smoke.Kill(); throw 'Windows smoke test timed out' }
+        if ($smoke.ExitCode -ne 0) {
+            $details = Get-Content (Join-Path $verify 'smoke-error.txt') -Raw -ErrorAction SilentlyContinue
+            throw "MyCat.exe exited with code $($smoke.ExitCode). $details"
+        }
+    } finally { $smoke.Dispose() }
     Move-Item -Force $tempZip $zip
     Get-FileHash $zip -Algorithm SHA256
 } finally {

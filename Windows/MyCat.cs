@@ -223,7 +223,7 @@ namespace MyCat {
         void EndPress(bool click) {
             pressed = false;
             ReleaseMouseCapture();
-            if (dragged && (target == Target.Plush || target == Target.Box)) Pet.Drop(target);
+            if (dragged && (target == Target.Plush || target == Target.Box)) Pet.DropProp(target);
             else if (click && !dragged) Pet.Click(target);
             Remember();
         }
@@ -257,7 +257,7 @@ namespace MyCat {
             }
             Pet.Reset();
             Pet.MoveProp(Target.Plush, new Point(70, 30));
-            Pet.Drop(Target.Plush);
+            Pet.DropProp(Target.Plush);
             if (Pet.Action != Activity.Plush || Pet.MovingToy) throw new Exception("Plush drop failed");
             prefs.PassThrough = true;
             ApplyStyle();
@@ -281,7 +281,7 @@ namespace MyCat {
                     if (smoke) { window.Show(); window.SmokeTest(); window.Close(); return 0; }
                     return app.Run(window);
                 } catch (Exception e) {
-                    if (smoke) Console.Error.WriteLine(e);
+                    if (smoke) File.WriteAllText("smoke-error.txt", e.ToString());
                     else MessageBox.Show(e.Message, "MyCat", MessageBoxButton.OK, MessageBoxImage.Error);
                     return 1;
                 }
