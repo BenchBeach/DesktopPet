@@ -347,7 +347,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(.separator())
         add(modeItem, "展开小房间", action: #selector(toggleMode), to: menu)
         add(feedItem, "喂小鱼", action: #selector(feed), to: menu)
-        add(giftItem, "请猫找件礼物", action: #selector(findGift), to: menu)
+        add(giftItem, "陪猫看小鸟", action: #selector(findGift), to: menu)
         add(neighborItem, "看看窗外的邻居", action: #selector(visitNeighbor), to: menu)
         add(workdayItem, "今天收工", action: #selector(workday), to: menu)
         menu.addItem(.separator())
@@ -380,9 +380,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         visibilityItem.title = requestedVisible ? "隐藏" : "显示"
         let interactive = isPlayable && handoff == nil
         feedItem.isEnabled = interactive && !state.visits.finishing
-        giftItem.isHidden = state.mode != .cat
+        giftItem.title = state.visits.giftMenuTitle
+        giftItem.isHidden = state.mode != .cat && !state.visits.hasFeather
         let canVisit = requestedVisible && screensAwake && sessionActive && handoff == nil
-        giftItem.isEnabled = canVisit
+        giftItem.isEnabled = canVisit && state.visits.giftMenuEnabled
         neighborItem.isHidden = state.mode != .room
         neighborItem.isEnabled = canVisit && !state.visits.finishing
         workdayItem.title = state.visits.finishing ? "回到书桌" : "今天收工"

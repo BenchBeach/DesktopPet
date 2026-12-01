@@ -130,7 +130,7 @@ struct PlushChase {
             x = blend(catchPaws, finalPaws, carry)
             pose = .mouth(chew + 1)
             let swish = 0.1 * sin(CGFloat(elapsed - 1_790) / 135)
-            let lift = (chew == 0 ? 3.5 : 3.9) * reachScale
+            let lift = (chew == 0 ? 6.0 : 6.5) * reachScale
             toy = PlushToy(center: CGPoint(x: x + mouthReach, y: floorY - 3 - lift),
                            angle: (facingLeft ? 0.24 : -0.24) + swish, facingLeft: facingLeft, held: true)
         case ..<3_410:

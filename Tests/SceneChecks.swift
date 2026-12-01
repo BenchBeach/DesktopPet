@@ -56,17 +56,21 @@ enum SceneChecks {
         expect(state.update(at: 5_050).frame.catPlacement == rest)
 
         state.perform(.gift, at: 6_000)
-        let airborne = state.update(at: 6_000).frame.visit
-        let fallen = state.update(at: 7_600).frame.visit
-        expect(airborne.giftCenter!.y < fallen.giftCenter!.y && fallen.gift == .receipt)
+        let arrival = state.update(at: 6_000).frame.visit
+        expect(arrival.birdCenter != nil && arrival.gift == nil)
+        let airborne = state.update(at: 6_550).frame.visit
+        expect(airborne.giftCenter!.x == airborne.birdCenter!.x && airborne.gift == .feather)
+        expect(airborne.featherAction == nil)
+        let fallen = state.update(at: 8_200).frame.visit
+        expect(airborne.giftCenter!.y < fallen.giftCenter!.y && fallen.birdCenter == nil)
         expect(state.visits.mementos.gift == nil)
         let carry = state.update(at: 12_000).frame.visit
         expect(carry.giftCenter!.y < fallen.giftCenter!.y && carry.giftCenter!.x < fallen.giftCenter!.x)
         let delivered = state.update(at: 15_600).frame.visit
-        expect(state.visits.mementos.gift == .receipt)
+        expect(state.visits.mementos.gift == .feather)
         expect(state.update(at: 16_000).frame.visit.giftCenter == delivered.giftCenter)
         state.setMode(.room, at: 16_200)
-        expect(state.update(at: 16_200).frame.visit.gift == .receipt)
+        expect(state.update(at: 16_200).frame.visit.gift == .feather)
 
         state.perform(.placeBox(CGPoint(x: 48, y: 83)), at: 17_000)
         _ = state.update(at: 17_000)
@@ -136,10 +140,39 @@ enum SceneChecks {
 
         var automatic = SceneState(mode: .cat, quiet: false)
         automatic.setVisible(true, at: 0)
-        expect(automatic.update(at: 65_000).frame.visit.gift == .leaf)
+        expect(automatic.update(at: 65_000).frame.visit.birdCenter != nil)
         _ = automatic.update(at: 70_000)
         automatic.setMode(.room, at: 70_500)
-        expect(automatic.update(at: 70_500).frame.visit.gift == .leaf)
+        expect(automatic.update(at: 70_500).frame.visit.gift == .feather)
+        automatic.perform(.useFeather, at: 70_550)
+        let thanks = automatic.update(at: 70_550).frame.visit
+        expect(automatic.visits.mementos.gift == .featherToy && thanks.giftCenter != nil)
+        expect(automatic.update(at: 73_750).frame.cat == .bat)
+        _ = automatic.update(at: 76_850)
+        let wand = automatic.update(at: 76_851).frame.visit
+        expect(wand.wandVisible && wand.featherAction == .useFeather)
+        let collected = try! JSONDecoder().decode(CatMementos.self, from: JSONEncoder().encode(automatic.visits.mementos))
+        var replay = SceneState(mode: .room, quiet: true, mementos: collected)
+        replay.setVisible(true, at: 0)
+        expect(replay.update(at: 0).frame.visit.wandVisible)
+        replay.perform(.useFeather, at: 0)
+        _ = replay.update(at: 0)
+        let swat = replay.update(at: 1_600).frame
+        expect(swat.cat == .bat && swat.visit.giftCenter != wand.giftCenter)
+        _ = replay.update(at: 4_600)
+        expect(replay.update(at: 4_601).frame.visit.giftCenter == wand.giftCenter)
+        replay.setMode(.cat, at: 5_000)
+        replay.setQuiet(false, at: 5_000)
+        expect(replay.update(at: 80_000).frame.visit.birdCenter == nil)
+
+        for legacy in [CatGift.leaf, .receipt] {
+            var old = CatMementos()
+            old.gift = legacy
+            var upgraded = SceneState(mode: .cat, quiet: true, mementos: old)
+            upgraded.setVisible(true, at: 0)
+            upgraded.perform(.gift, at: 0)
+            expect(upgraded.update(at: 0).frame.visit.birdCenter != nil)
+        }
         automatic.setWindowContext(.countryside, day: 1)
         let dog = automatic.update(at: 130_500).frame.visit
         expect(dog.neighborStep != nil && dog.neighborOffset < -20)

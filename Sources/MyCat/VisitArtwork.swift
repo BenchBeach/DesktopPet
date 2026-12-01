@@ -11,16 +11,32 @@ enum VisitArtwork {
         return p.image()
     }
 
-    static func gift(_ kind: CatGift) -> CGImage {
-        switch kind {
-        case .leaf:
-            sprite([".......ss", "....sgggs", "..sggghs.", ".sgghgs..", "sgghgs...", ".shgs....", ".ts......", "t........"],
-                   ["s": 0x656044, "g": 0xb5ba65, "h": 0xe6d58b, "t": 0x936748])
-        case .receipt:
-            sprite(["..ccccc", "..cdddc", "..chhdc", ".cddddc", ".chhdc.", ".cdddc.", "chhddc.", "cdddc..", "c.c.c.."],
-                   ["c": 0xac917e, "d": 0xffe6bf, "h": 0x947d88])
-        }
+    static let feather = sprite([
+        "..........ss", "........sggs", ".......sggds", "......sghdgs",
+        ".....sgghgss", "....stthggs.", "...stghgss..", "..ssthgss...",
+        "..sthtss....", ".sshts......", "..cs........", ".cc........."
+    ], ["s": 0x304957, "g": 0x69ada6, "h": 0xffe4b9, "d": 0xaddacf,
+        "t": 0x477b85, "c": 0xb68b6a])
+
+    static func bird(wingUp: Bool) -> CGImage {
+        let wing = wingUp ? [
+            ".....ss.........", ".....stss.......", "......stts......", ".......stts....."
+        ] : Array(repeating: "................", count: 4)
+        return sprite(wing + [
+            ".......stttss...", "..s...sttttggs..", "...sssttttgges..",
+            "..sttttgggghhobb", "....ssggghhhs...", "......sshhss....",
+            wingUp ? "........ss......" : "......stts......",
+            wingUp ? "................" : ".....stts......."
+        ], ["s": 0x334958, "t": 0x477c85, "g": 0x75b6ae, "h": 0xf3d3a6,
+            "o": 0xd8a06e, "b": 0xd4a278, "e": 0x282431])
     }
+
+    static let featherHandle = sprite([
+        "............ww", "...........wwh", "..........wwh.", ".........wwh..",
+        "........wwh...", ".......wwh....", "......wwh.....", ".....twg......",
+        ".....t........", "....t.........", "....t.........", "...t..........",
+        "..tt.........."
+    ], ["w": 0x945d46, "h": 0xebba84, "g": 0x669892, "t": 0xd8c39f])
 
     static func box(inverted: Bool) -> CGImage {
         let p = Pixels(width: 48, height: 26)

@@ -1,7 +1,8 @@
 import Foundation
 
 enum CatGift: String, Codable {
-    case leaf, receipt
+    // The first two values also decode keepsakes saved by earlier releases.
+    case leaf, receipt, feather, featherToy
 }
 
 /// A box can sit on either the cushion or the floor. Its coordinates are in scene units.
@@ -38,7 +39,7 @@ struct CatMementos: Equatable, Codable {
 }
 
 enum CatVisit: Equatable {
-    case gift, finishWork, box, nuzzle(CGPoint), neighbor
+    case gift, receiveFeather(CGPoint), featherPlay, finishWork, box, nuzzle(CGPoint), neighbor
 }
 
 struct VisitFrame: Equatable {
@@ -49,6 +50,11 @@ struct VisitFrame: Equatable {
     var underBox: Bool { concealment > 0.5 }
     var gift: CatGift?
     var giftCenter: CGPoint?
+    var featherAction: SceneAction?
+    var birdCenter: CGPoint?
+    var birdLeft = false
+    var wingUp = false
+    var wandVisible = false
     var giftAngle: CGFloat = 0
     var giftOpacity: CGFloat = 1
     var neighborStep: Int?
@@ -75,7 +81,6 @@ struct CatVisits {
         var followFrom: CGFloat = 0
         var followAt: Milliseconds = 0
         var reversedAt: Milliseconds?
-        var gift: CatGift?
         var priorPose: CatPose = .sit
         var resume: CatSpriteFrame?
         var departure: (age: Milliseconds, offset: CGFloat)?
@@ -93,6 +98,9 @@ struct CatVisits {
     private var requested: CatVisit?
     private var suspendedAt: Milliseconds?
     private var bedside: Encounter?
+    private static let cushionEdge = CGPoint(x: 77, y: 90)
+    private static let hangingFeather = CGPoint(x: 85, y: 86)
+    private static let giftMouthOffset = CGPoint(x: 15.5, y: -12)
     private static let bedtime: Milliseconds = 12_000
     private var hover: (point: CGPoint, due: Milliseconds)?
     private var nextGift: Milliseconds = 0
@@ -145,9 +153,40 @@ struct CatVisits {
     mutating func bringGiftInside(at now: Milliseconds) {
         guard let active = encounter, active.kind == .gift,
               (suspendedAt ?? now) - active.start >= 4_420 else { return }
-        mementos.gift = active.gift
+        mementos.gift = .feather
         let sign: CGFloat = active.origin.paws.x < 48 ? 1 : -1
-        mementos.compactGiftX = active.origin.paws.x - sign * 12 * active.origin.scale
+        mementos.compactGiftX = active.origin.paws.x - sign * Self.giftMouthOffset.x * active.origin.scale
+    }
+
+    var hasFeather: Bool { mementos.gift == .feather || mementos.gift == .featherToy }
+
+    var giftMenuEnabled: Bool {
+        if encounter?.kind == .gift { return mementos.gift == .feather }
+        return !busy && !finishing
+    }
+
+    var giftMenuTitle: String {
+        if encounter?.kind == .gift && !hasFeather { return "猫正在追羽毛…" }
+        return switch mementos.gift {
+        case .feather: "收下猫送的羽毛"
+        case .featherToy: "和猫玩羽毛"
+        default: "陪猫看小鸟"
+        }
+    }
+
+    mutating func useFeather(mode: SceneMode, current: VisitFrame) {
+        switch mementos.gift {
+        case .feather:
+            guard let center = current.giftCenter, current.featherAction == .useFeather else { return }
+            if encounter?.kind == .gift { encounter = nil }
+            mementos.gift = .featherToy
+            mementos.compactGiftX = nil
+            request(.receiveFeather(center))
+        case .featherToy:
+            if !busy { request(.featherPlay) }
+        default:
+            if mode == .cat { request(.gift) }
+        }
     }
 
     mutating func returnToDesk(at now: Milliseconds) {
@@ -217,8 +256,18 @@ struct CatVisits {
                           daylight: WindowPhase, cat: CatPlacement, pose priorPose: CatPose) -> VisitFrame {
         let inRoom = mode == .room
         let compactGift = mementos.compactGiftX.map { CGPoint(x: $0, y: CompactLayout.floorY - 2) }
-        var frame = VisitFrame(box: inRoom ? mementos.box : nil, gift: inRoom || compactGift != nil ? mementos.gift : nil,
-                               giftCenter: inRoom ? CGPoint(x: 77, y: 90) : compactGift)
+        var frame = VisitFrame(box: inRoom ? mementos.box : nil)
+        switch mementos.gift {
+        case .feather:
+            frame.gift = .feather
+            frame.giftCenter = inRoom ? Self.cushionEdge : compactGift
+        case .featherToy where inRoom:
+            frame.gift = .featherToy
+            frame.giftCenter = Self.hangingFeather
+            frame.wandVisible = true
+        default: break
+        }
+        if frame.giftCenter != nil && !busy && !finishing { frame.featherAction = .useFeather }
         deadline = nil
         if encounter == nil, !finishing {
             if let hover, now >= hover.due {
@@ -226,7 +275,7 @@ struct CatVisits {
                 if ready && nearHead(hover.point, of: cat) { requested = .nuzzle(hover.point) }
             }
             if !quiet, ready, requested == nil {
-                if !inRoom && now >= nextGift { requested = .gift }
+                if !inRoom && !hasFeather && now >= nextGift { requested = .gift }
                 if inRoom, now >= neighborDue, mementos.lastVisit[scenery.rawValue] != day,
                    scenery == .countryside || daylight == .dusk || daylight == .night { requested = .neighbor }
             }
@@ -235,7 +284,6 @@ struct CatVisits {
                 requested = nil
                 switch kind {
                 case .gift:
-                    encounter?.gift = scenery == .metropolis ? .receipt : .leaf
                     nextGift = now + 240_000
                 case .finishWork: finishing = true
                 case .neighbor:
@@ -250,12 +298,13 @@ struct CatVisits {
             if let hover { deadline = hover.due > now ? hover.due : nil }
             if !quiet {
                 let ambient = inRoom ? neighborDue : nextGift
-                if ambient > now { deadline = min(deadline ?? .max, ambient) }
+                if (inRoom || !hasFeather) && ambient > now { deadline = min(deadline ?? .max, ambient) }
             }
             return frame
         }
 
         let elapsed = max(0, now - active.start)
+        frame.featherAction = nil
         let age = active.reversedAt.map { max(0, $0 - elapsed * 2) } ?? elapsed
         var origin = active.origin
         var paws = origin.paws
@@ -281,7 +330,7 @@ struct CatVisits {
         case .gift:
             end = 9_600
             let sign: CGFloat = origin.paws.x < 48 ? 1 : -1
-            let reach = 12 * scale
+            let reach = Self.giftMouthOffset.x * scale
             let found = sign > 0 ? CGFloat(79) : 17
             let pickup = CGPoint(x: found - sign * reach, y: CompactLayout.floorY)
             let outbound = progress(1_650, 1_850)
@@ -290,16 +339,30 @@ struct CatVisits {
             left = age < 4_700 ? sign < 0 : sign > 0
             let lowered = progress(7_300, 800)
             let ground = CompactLayout.floorY - 2
-            let mouthY = paws.y - 10 * scale
+            let mouthY = paws.y + Self.giftMouthOffset.y * scale
             let turn = progress(4_420, 550)
             shape.width = 1 - 0.14 * sin(turn * .pi)
             let mouthX = paws.x + sign * reach * (1 - 2 * turn)
-            let fall = progress(0, 1_600)
-            frame.gift = active.gift
-            frame.giftOpacity = progress(0, 350)
-            frame.giftAngle = (1 - fall) * sin(fall * .pi * 3) * 0.65
-            frame.giftCenter = CGPoint(x: found + sign * (1 - fall) * 9 * cos(fall * .pi * 3),
-                                       y: ground - (1 - fall) * 25)
+            // At release the feather and bird share one point on the flight path.
+            let release: Milliseconds = 550
+            func flight(_ time: Milliseconds) -> CGPoint {
+                let t = min(1, CGFloat(time) / 2_200)
+                return CGPoint(x: (sign > 0 ? 107 : -11) - sign * 118 * t,
+                               y: 9 + 2 * sin(t * .pi * 2))
+            }
+            if age < 2_200 {
+                frame.birdCenter = flight(age)
+                frame.birdLeft = sign > 0
+                frame.wingUp = (age / 140).isMultiple(of: 2)
+            }
+            let fall = progress(release, 1_650)
+            let shed = flight(release)
+            frame.gift = age >= release ? .feather : nil
+            frame.giftAngle = (1 - fall) * sin(fall * .pi * 3) * 0.85
+            frame.giftCenter = age < release ? nil : CGPoint(
+                x: shed.x + (found - shed.x) * fall + sign * sin(fall * .pi * 3) * (1 - fall) * 9,
+                y: shed.y + 2 + (ground - shed.y - 2) * fall
+            )
             switch age {
             case ..<1_650: pose = .gaze(fall < 0.5 ? 0 : 1)
             case ..<3_500: pose = .step(stride)
@@ -316,9 +379,39 @@ struct CatVisits {
                 let lift = progress(4_050, 370)
                 frame.giftCenter = CGPoint(x: mouthX, y: ground + (mouthY - ground) * lift * (1 - lowered))
                 if age >= 8_100 {
-                    mementos.gift = active.gift
+                    mementos.gift = .feather
                     mementos.compactGiftX = mouthX
+                    frame.featherAction = .useFeather
                 }
+            }
+        case .receiveFeather, .featherPlay:
+            let offered: CGPoint? = if case .receiveFeather(let point) = active.kind { point } else { nil }
+            let greeting: Milliseconds = offered == nil ? 0 : 1_600
+            end = greeting + 4_600
+            let towards: CGFloat = paws.x < mode.canvas.width / 2 ? 1 : -1
+            let nose = CGPoint(x: paws.x + towards * 15 * scale, y: paws.y - 16 * scale)
+            let hook = inRoom ? Self.hangingFeather : CGPoint(x: nose.x, y: max(6, nose.y - 14))
+            if let offered, age < greeting {
+                let t = progress(160, 1_250)
+                frame.gift = .feather
+                frame.giftCenter = CGPoint(x: offered.x + (hook.x - offered.x) * t,
+                                           y: offered.y + (hook.y - offered.y) * t - 4 * sin(.pi * t))
+                frame.wandVisible = t == 1
+                left = offered.x < paws.x
+                pose = age < 580 ? .gaze(2) : .pet(min(3, Int((age - 580) / 300)))
+            } else {
+                let near = progress(greeting, 950) - progress(greeting + 3_400, 1_200)
+                let swat = sin(.pi * progress(greeting + 1_320, 620)) + sin(.pi * progress(greeting + 2_450, 640))
+                frame.gift = .featherToy
+                frame.wandVisible = true
+                let arrival = offered != nil || inRoom ? 1 : progress(0, 350)
+                frame.giftOpacity = inRoom ? 1 : arrival - progress(greeting + 4_000, 600)
+                frame.giftCenter = CGPoint(x: hook.x + (nose.x - hook.x) * near + towards * swat * 6,
+                                           y: hook.y + (nose.y - hook.y) * near - swat * 5)
+                frame.giftAngle = towards * swat * 0.75
+                left = towards < 0
+                pose = swat > 0.12 ? .bat : .gaze(1)
+                paws.x += towards * swat * 2 * scale
             }
         case .finishWork:
             end = Self.bedtime

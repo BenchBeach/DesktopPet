@@ -412,10 +412,12 @@ final class SceneView: NSView {
     private let sleepEffect = makeLayer()
     private var room: RoomLayers?
     private var previousFrame: SceneFrame?
-    private let gift = makeLayer()
+    private let gift = makeLayer(image: VisitArtwork.feather)
+    private let bird = makeLayer()
+    private let birdImages = [VisitArtwork.bird(wingUp: false), VisitArtwork.bird(wingUp: true)]
+    private let featherHandle = makeLayer(image: VisitArtwork.featherHandle)
     private let box = makeLayer()
     private let tail = makeLayer()
-    private let giftImages = [CatGift.leaf: VisitArtwork.gift(.leaf), .receipt: VisitArtwork.gift(.receipt)]
     private let boxes = [VisitArtwork.box(inverted: false), VisitArtwork.box(inverted: true)]
     private var previewBox: CatBox?
     private var pointerArea: NSTrackingArea?
@@ -453,7 +455,7 @@ final class SceneView: NSView {
         sleepEffect.isHidden = true
         sleepEffect.zPosition = 4
         stage.addSublayer(sleepEffect)
-        for prop in [gift, box, tail] {
+        for prop in [bird, featherHandle, gift, box, tail] {
             prop.zPosition = 4
             prop.isHidden = true
             stage.addSublayer(prop)
@@ -548,14 +550,29 @@ final class SceneView: NSView {
         } else if !sleepEffect.isHidden {
             sleepEffect.isHidden = true
         }
+        bird.isHidden = frame.visit.birdCenter == nil
+        if let center = frame.visit.birdCenter {
+            bird.contents = birdImages[frame.visit.wingUp ? 1 : 0]
+            bird.bounds = CGRect(x: 0, y: 0, width: 13, height: 10)
+            bird.position = CGPoint(x: center.x, y: mode.canvas.height - center.y)
+            bird.setAffineTransform(CGAffineTransform(scaleX: frame.visit.birdLeft ? -1 : 1, y: 1))
+        }
         gift.isHidden = frame.visit.gift == nil
-        if let kind = frame.visit.gift, let center = frame.visit.giftCenter {
-            gift.contents = giftImages[kind]
-            gift.bounds = CGRect(x: 0, y: 0, width: kind == .receipt ? 5.5 : 8, height: kind == .receipt ? 7.5 : 6)
+        featherHandle.isHidden = !frame.visit.wandVisible
+        if !gift.isHidden, let center = frame.visit.giftCenter {
+            gift.bounds = CGRect(x: 0, y: 0, width: 9, height: 8)
             gift.position = CGPoint(x: center.x, y: mode.canvas.height - center.y)
             gift.opacity = Float(frame.visit.giftOpacity)
             gift.setAffineTransform(CGAffineTransform(rotationAngle: frame.visit.giftAngle))
+            if frame.visit.wandVisible {
+                let quill = CGPoint(x: -3.4, y: -3).applying(CGAffineTransform(rotationAngle: frame.visit.giftAngle))
+                featherHandle.frame = CGRect(x: gift.position.x + quill.x - 1.5,
+                                             y: gift.position.y + quill.y, width: 10, height: 11)
+                featherHandle.opacity = gift.opacity
+            }
         }
+        let featherMoved = frame.visit.featherAction != previousFrame?.visit.featherAction ||
+            (frame.visit.featherAction != nil && frame.visit.giftCenter != previousFrame?.visit.giftCenter)
         cat.layer.opacity = Float(1 - frame.visit.concealment)
         drawBox(previewBox ?? frame.visit.box, tailVisible: previewBox == nil && frame.visit.underBox)
         if previewBox == nil {
@@ -563,6 +580,7 @@ final class SceneView: NSView {
             tail.opacity = Float(frame.visit.concealment)
         }
         previousFrame = frame
+        if featherMoved { window?.invalidateCursorRects(for: self) }
         CATransaction.commit()
     }
 
@@ -588,11 +606,21 @@ final class SceneView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        if press == nil { onPointer?(canvasPoint(event.locationInWindow)) }
+        guard press == nil else { return }
+        let point = canvasPoint(event.locationInWindow)
+        let hint: String? = previousFrame.flatMap { frame in
+            guard featherHitArea(frame)?.contains(point) == true else { return nil }
+            return frame.visit.wandVisible ? "和猫玩羽毛" : "收下猫送的羽毛"
+        }
+        if toolTip != hint { toolTip = hint }
+        onPointer?(point)
     }
 
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
-    override func mouseExited(with event: NSEvent) { onPointer?(nil) }
+    override func mouseExited(with event: NSEvent) {
+        toolTip = nil
+        onPointer?(nil)
+    }
 
     func cancelPress() {
         press = nil
@@ -692,9 +720,24 @@ final class SceneView: NSView {
         )
     }
 
+    private func featherHitArea(_ frame: SceneFrame) -> CGRect? {
+        guard frame.visit.featherAction != nil, let center = frame.visit.giftCenter else { return nil }
+        return CGRect(x: center.x - 6, y: center.y - (frame.visit.wandVisible ? 10 : 6),
+                      width: 13, height: frame.visit.wandVisible ? 16 : 12)
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        guard let frame = previousFrame, let hit = featherHitArea(frame) else { return }
+        let rect = layerRect(hit, height: mode.canvas.height)
+        addCursorRect(rect.applying(CGAffineTransform(scaleX: bounds.width / mode.canvas.width,
+                                                      y: bounds.height / mode.canvas.height)), cursor: .pointingHand)
+    }
+
     private func action(at windowPoint: CGPoint) -> SceneAction {
         guard let frame = previousFrame else { return .dragArea }
         let canvasPoint = canvasPoint(windowPoint)
+        if featherHitArea(frame)?.contains(canvasPoint) == true { return .useFeather }
         if let room = frame.room {
             if !frame.visit.darkScreen, frame.visit.box?.rect.contains(canvasPoint) == true { return .box }
             return RoomLayout.hit(at: canvasPoint, cat: frame.catPlacement, ball: room.ball, plush: frame.plush)

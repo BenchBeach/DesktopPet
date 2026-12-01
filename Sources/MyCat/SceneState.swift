@@ -17,7 +17,7 @@ enum SceneMode: Equatable {
 enum SceneAction: Equatable {
     case pet, feed, glass, person, monitor, keyboard, mouse, yarn, plush, dragArea
     case prop(RoomProp)
-    case gift, workday, box, placeBox(CGPoint), neighbor
+    case gift, useFeather, workday, box, placeBox(CGPoint), neighbor
 }
 
 enum CatPose: Hashable {
@@ -225,8 +225,8 @@ struct SceneState {
         }
         guard !visits.finishing else { return }
         switch action {
-        case .gift:
-            if mode == .cat { visits.request(.gift) }
+        case .gift, .useFeather:
+            visits.useFeather(mode: mode, current: lastVisit)
         case .neighbor:
             if mode == .room { visits.request(.neighbor) }
         case .box, .placeBox:
