@@ -2,6 +2,16 @@
 
 MyCat 是一个住在 Mac 桌面上的像素小猫。可以把它的小屋展开，也可以折叠成猫咪和一只布老鼠。支持橘猫和狸花猫两种外观。
 
+## 效果预览
+
+![两间像素小屋，窗外分别是都市傍晚和田园白天](docs/screenshots/room-scenes.png)
+
+左边的橘猫被摸得眯起眼，右边的狸花猫正抱着布老鼠玩。
+
+![折叠模式下的小猫在吹鼻涕泡、用后脚挠耳后和抱着布老鼠](docs/screenshots/compact-mode.png)
+
+折叠模式的三帧动作，从左到右是打盹冒泡、后脚挠痒、抱布老鼠。
+
 ## 下载与安装
 
 需要 macOS 14 或更新版本。预编译包适用于搭载 Apple 芯片的 Mac。下载 `MyCat-v0.9.0-macos-arm64.zip`，解压后把 `MyCat.app` 拖到「应用程序」并打开。入口在菜单栏的猫耳图标。 [GitHub Releases](https://github.com/BenchBeach/DesktopPet/releases/latest)
