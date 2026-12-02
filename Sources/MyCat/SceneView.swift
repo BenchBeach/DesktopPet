@@ -409,6 +409,8 @@ final class SceneView: NSView {
     private var roomAppearance: RoomAppearance
     private let cat: CatSpriteLayer
     private let plush = makeLayer(image: Artwork.plushMouse())
+    private let nearPaw = makeLayer()
+    private let pawMask = CALayer()
     private let sleepEffects = Artwork.sleepEffectAtlas()
     private let sleepEffect = makeLayer()
     private var room: RoomLayers?
@@ -453,6 +455,12 @@ final class SceneView: NSView {
         plush.zPosition = 3
         plush.bounds = CGRect(origin: .zero, size: PlushToy.size)
         stage.addSublayer(plush)
+        nearPaw.isHidden = true
+        nearPaw.zPosition = 3.5
+        nearPaw.anchorPoint = cat.layer.anchorPoint
+        pawMask.backgroundColor = CGColor(gray: 1, alpha: 1)
+        nearPaw.mask = pawMask
+        stage.addSublayer(nearPaw)
         sleepEffect.contents = sleepEffects.image
         sleepEffect.isHidden = true
         sleepEffect.zPosition = 4
@@ -506,6 +514,7 @@ final class SceneView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         cat.layer.isHidden = hidden
+        if let frame = previousFrame { placeNearPaw(in: frame) }
         sleepEffect.isHidden = hidden || previousFrame?.sleepEffect == nil
         room?.placeCatShadow(hidden ? nil : previousFrame?.catPlacement)
         CATransaction.commit()
@@ -538,11 +547,12 @@ final class SceneView: NSView {
         if frame.plush != previousFrame?.plush {
             let toy = frame.plush
             plush.position = CGPoint(x: toy.center.x, y: mode.canvas.height - toy.center.y)
-            plush.zPosition = toy.behindPaws ? 1 : 3
+            plush.zPosition = toy.behindPaws && toy.coveringPaw == nil ? 1 : 3
             let pose = CGAffineTransform(rotationAngle: toy.angle).scaledBy(x: toy.facingLeft ? -1 : 1, y: 1)
             plush.setAffineTransform(pose)
             plush.isHidden = false
         }
+        placeNearPaw(in: frame)
         if !cat.layer.isHidden, let effect = frame.sleepEffect {
             sleepEffect.setAffineTransform(CGAffineTransform(scaleX: placement.facingLeft ? -1 : 1, y: 1))
             sleepEffect.frame = layerRect(effect.frame, height: mode.canvas.height)
@@ -584,6 +594,25 @@ final class SceneView: NSView {
         previousFrame = frame
         if featherMoved { window?.invalidateCursorRects(for: self) }
         CATransaction.commit()
+    }
+
+    private func placeNearPaw(in frame: SceneFrame) {
+        guard !cat.layer.isHidden, case .wrestle = frame.cat, let pixels = frame.plush.coveringPaw else {
+            nearPaw.isHidden = true
+            return
+        }
+        // Redraw just the near paw over the mouse. The far paw and belly stay underneath it.
+        let body = cat.layer
+        nearPaw.bounds = body.bounds
+        nearPaw.position = body.position
+        nearPaw.setAffineTransform(body.affineTransform())
+        nearPaw.contents = body.contents
+        nearPaw.contentsRect = body.contentsRect
+        let sx = body.bounds.width / 96, sy = body.bounds.height / 96
+        pawMask.frame = CGRect(x: pixels.minX * sx, y: (96 - pixels.maxY) * sy,
+                               width: pixels.width * sx, height: pixels.height * sy)
+        pawMask.cornerRadius = min(pawMask.bounds.width, pawMask.bounds.height) / 2
+        nearPaw.isHidden = false
     }
 
     private func drawBox(_ value: CatBox?, tailVisible: Bool) {

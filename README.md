@@ -17,6 +17,13 @@ MyCat 是一个住在 Mac 或 Windows 桌面上的像素小猫。可以把它的
 
 点一下布老鼠，小猫就会追上去，把它叼起来。它刚放下老鼠就可以再点一次，下一轮它会抱着老鼠连蹬后腿。也可以按住布老鼠拖动。放到猫爪边，它会就地抱住。拖远再松手，它会追上去叼起来。
 
+<details>
+<summary>看小咪、花花和松鼠叼老鼠、抱着蹬腿</summary>
+
+![从左到右，小咪、花花、松鼠分别叼起布老鼠，又侧躺着把它夹在前爪间。](docs/previews/named-cats-plush.gif)
+
+</details>
+
 ### 猫送你的羽毛
 
 折叠小屋，选「陪猫看小鸟」，或等小鸟自己飞过。鸟儿飞过时落下一根羽毛，小猫追过去，叼回来放在你面前。点一下收下，它就伸爪来拍。下次展开小屋，那根羽毛就挂在猫垫旁，随时可以点它再玩一轮。折叠时也可以从菜单里选「和猫玩羽毛」。
@@ -87,7 +94,7 @@ Windows 版将设置和捡到的羽毛保存在 `%LOCALAPPDATA%\MyCat`，通过 
 
 ### macOS
 
-需要 macOS 14 或更新版本。预编译包适用于搭载 Apple 芯片的 Mac。下载 `MyCat-v0.13.0-macos-arm64.zip`，解压后把 `MyCat.app` 拖到「应用程序」并打开。入口在菜单栏的猫耳图标。 [GitHub Releases](https://github.com/BenchBeach/DesktopPet/releases/latest)
+需要 macOS 14 或更新版本。预编译包适用于搭载 Apple 芯片的 Mac。下载 `MyCat-v0.13.1-macos-arm64.zip`，解压后把 `MyCat.app` 拖到「应用程序」并打开。入口在菜单栏的猫耳图标。 [GitHub Releases](https://github.com/BenchBeach/DesktopPet/releases/latest)
 
 预编译包使用 ad hoc 签名，首次打开时 macOS 可能要求手动确认。 [Apple 的应用开启说明](https://support.apple.com/zh-cn/102445)
 

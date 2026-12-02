@@ -89,6 +89,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             coat: CatCoat(savedValue: UserDefaults.standard.string(forKey: "catCoat"))
         )
         self.appearance = appearance
+        state.setCatCoat(appearance.coat)
         let rect = CGRect(origin: .zero, size: mode.canvas)
         panel = PetPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         scene = SceneView(frame: rect, appearance: appearance)
@@ -318,6 +319,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         handoff = nil
         state.setCatHandoff(false, at: now)
         appearance.coat = coat
+        state.setCatCoat(coat)
         scene.applyAppearance(appearance, artwork: animation?.coat == coat ? animation?.artwork : nil)
         scene.hideResident(false)
         animation?.orderOut(nil)

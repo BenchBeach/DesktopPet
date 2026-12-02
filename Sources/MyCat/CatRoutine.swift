@@ -15,6 +15,14 @@ struct CatPlacement: Equatable {
     }
 
     var hitBox: CGRect { frame.insetBy(dx: 5 * scale, dy: 6 * scale) }
+
+    /// Convert a point in a right-facing 96 px tile to the scene's top-down coordinates.
+    func scenePoint(for pixel: CGPoint) -> CGPoint {
+        let local = CGPoint(x: (pixel.x - 48) * scale * stretch.width / 2,
+                            y: (86 - pixel.y) * scale * stretch.height / 2)
+        let offset = local.applying(CGAffineTransform(scaleX: facingLeft ? -1 : 1, y: 1).rotated(by: tilt))
+        return CGPoint(x: paws.x + offset.x, y: paws.y - offset.y)
+    }
 }
 
 struct YarnBall: Equatable {
@@ -150,6 +158,7 @@ struct CatRoutine {
     private static let repeatStrollDelay: Milliseconds = 3_700
 
     private let chooseIndex: (Int) -> Int
+    var coat: CatCoat = .orange
     private var mode = SceneMode.room
     private var spot = Spot.cushion
     private var facingLeft = false
@@ -525,13 +534,13 @@ struct CatRoutine {
             let chase: PlushChase
             // A manually placed mouse can rest too close to the border to circle behind it.
             let scale = compact ? CompactLayout.catScale : PlushChase.scale
-            let margin = scale * (24 + 11.5 / PlushChase.scale)
+            let margin = 24 * scale + PlushChase.catchReach(coat: coat, scale: scale)
             if placedToyPlay != nil || toyX < margin || toyX > mode.canvas.width - margin {
                 let approachX = (plan.last?.to ?? spot).paws.x
-                chase = PlushChase(droppedAt: toyX, from: approachX, mode: mode, play: placedToyPlay ?? nextPlushPlay)
+                chase = PlushChase(droppedAt: toyX, from: approachX, mode: mode, play: placedToyPlay ?? nextPlushPlay, coat: coat)
             } else {
                 chase = PlushChase(origin: toyX, destination: compact ? CompactLayout.otherToyPosition(from: toyX) : nil,
-                                   floorY: floorY, catScale: scale, play: nextPlushPlay)
+                                   floorY: floorY, catScale: scale, play: nextPlushPlay, coat: coat)
             }
             let approach = compact ? Spot.compact(chase.startPaws) : Spot.floor(chase.startPaws)
             if (plan.last?.to ?? spot) != approach { append(.walk, to: approach) }
@@ -621,7 +630,7 @@ struct CatRoutine {
                                          stretch: CGSize(width: width, height: 1 + cheek), tilt: 0.035 * lean)
             return CatRoutineFrame(pose: .rub(tile), placement: placement)
         case .pursue(let chase):
-            return chase.frame(at: elapsed)
+            return chase.frame(at: elapsed, contacts: coat.plushContacts)
         }
     }
 

@@ -140,6 +140,7 @@ struct SceneState {
     private(set) var lowPower = false
 
     var screenKeepsakes: ScreenKeepsakes { screenWork.keepsakes }
+    mutating func setCatCoat(_ coat: CatCoat) { routine.coat = coat }
     var canRequestWash: Bool { !handingOffCat && !dragging && story == nil && !visits.busy && !visits.finishing }
 
     init(mode: SceneMode, quiet: Bool, screenKeepsakes: ScreenKeepsakes = ScreenKeepsakes(), mementos: CatMementos = CatMementos()) {

@@ -21,6 +21,7 @@ enum SceneChecks {
         invitingTheCat()
         floorToy()
         alternatingPlushPlay()
+        fittedPlushContacts()
         plushReplayAndDrag()
         roomProps()
         timeOfDay()
@@ -595,6 +596,45 @@ enum SceneChecks {
                     expect(poses.contains(.mouth(1)) && !poses.contains(.wrestle(2)))
                 }
                 now += 100
+            }
+        }
+    }
+
+    private static func fittedPlushContacts() {
+        for coat in [CatCoat.xiaomi, .huahua, .songshu] {
+            let contacts = coat.plushContacts!
+            for mode in [SceneMode.room, .cat] {
+                let canvas = CGRect(origin: .zero, size: mode.canvas)
+                for x in [CGFloat(8), canvas.maxX - 8] {
+                    for play in [PlushChase.Play.carry, .wrestle] {
+                        let chase = PlushChase(droppedAt: x, from: canvas.midX, mode: mode, play: play, coat: coat)
+                        var attachedPoses: Set<CatPose> = []
+                        for t in stride(from: Milliseconds(0), through: chase.duration, by: 23) {
+                            let frame = chase.frame(at: t, contacts: contacts)
+                            let toy = frame.plush!
+                            expect(canvas.contains(frame.placement.frame) && canvas.contains(toy.hitbox))
+                            guard toy.held else { continue }
+                            let contact: CGPoint
+                            let mousePixel: CGPoint
+                            switch frame.pose {
+                            case .mouth(let i) where i > 0:
+                                contact = contacts.bites[i]
+                                mousePixel = CGPoint(x: 13.5, y: 7)
+                            case .wrestle(let i) where i > 0:
+                                contact = contacts.holds[i].grip
+                                mousePixel = CGPoint(x: 14, y: 11)
+                                expect(toy.coveringPaw == contacts.holds[i].nearPaw && toy.behindPaws)
+                            default: continue
+                            }
+                            let target = frame.placement.scenePoint(for: contact)
+                            let expected = PlushToy.attached(at: target, mousePixel: mousePixel, angle: toy.angle,
+                                                             facingLeft: chase.facingLeft)
+                            expect(hypot(toy.center.x - expected.center.x, toy.center.y - expected.center.y) < 0.001)
+                            attachedPoses.insert(frame.pose)
+                        }
+                        expect(attachedPoses == (play == .carry ? [.mouth(1), .mouth(2)] : [.wrestle(1), .wrestle(2), .wrestle(3)]))
+                    }
+                }
             }
         }
     }

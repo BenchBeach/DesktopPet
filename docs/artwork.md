@@ -19,9 +19,9 @@
 
 ## 小咪、花花和松鼠
 
-macOS 版为每只猫加载六张独立的透明姿势表。小咪保留低折耳、银灰背毛与深色尾尖。花花保留绿眼、白围脖与蓬松的长尾。松鼠保留鼻梁白纹、白腿与橘色背斑。原始照片用于造型参考，应用中只收录像素画。[三只猫的素材目录](../support/Art/Cats)
+macOS 版为每只猫加载六张独立的透明姿势表。小咪保留自然直立的三角耳、银灰背毛与深色尾尖。花花保留绿眼、白围脖与蓬松的长尾。松鼠保留鼻梁白纹、白腿与橘色背斑。原始照片用于造型参考，应用中只收录像素画。[三只猫的素材目录](../support/Art/Cats)
 
-使用内置图像生成工具。每次绘制使用下方的通用提示、一段对应角色描述和一段动作说明。后续动作还参考同一只猫的首张坐姿表。每张姿势表均按脚底与动作接触点对齐到 96 × 96 px 画格。
+使用内置图像生成工具。每次绘制使用下方的通用提示、一段对应角色描述和一段动作说明。后续动作还参考同一只猫的首张坐姿表。每张姿势表均按脚底与动作接触点对齐到 96 × 96 px 画格。布老鼠的叼起、抬头和侧抱位置按每只猫的嘴与前爪单独标定。侧抱时将近侧爪尖叠在老鼠上方。
 
 <details>
 <summary>展开角色与动作绘制提示</summary>
@@ -29,7 +29,7 @@ macOS 版为每只猫加载六张独立的透明姿势表。小咪保留低折�
 ```
 Use case identity-preserve. Make production game animation sprites for MyCat. Reference image 1 identifies the real pet; draw that animal alone. Image 2 specifies pixel-art style, camera, posture, relative sprite placement and the exact row/column order. Replace the orange model in every cell with this particular photographed cat. Use polished warm-edged small-scale hand-pixelled silhouettes, natural cat anatomy, accurately recognizable markings. Side three-quarter view facing RIGHT in every cell. Give legible clustered pixels, consistent cat proportions and stable markings and fur length. Each cell shows one whole cat on GENUINELY transparent alpha, generous clear gutters. No extra animals, humans, furnishings, props, shadows, matte, rectangular backdrops, type, symbols, lines or borders. Keep rows and columns regularly spaced with absolutely no clipping or overlap.
 
-Xiaomi (小咪), the silver-shaded cat in the foreground of the portrait. A plush, sturdy, round-faced silver-white cat, small LOW FOLDED ears angled sideways, large dark olive-gold eyes, a pale white blaze down the nose, white cheeks, throat/chest and paws, pale silvery gray back with delicate darker graphite ticking and subtle forehead stripes, ringed thick gray tail with a charcoal tip. The folded ears and very pale silver coat are crucial.
+Xiaomi (小咪), the silver-shaded cat in the foreground of the portrait. A plush, sturdy, round-faced silver-white cat, two naturally upright triangular ears angled slightly outward, with visible pink inner ears, large dark olive-gold eyes, a pale white blaze down the nose, white cheeks, throat/chest and paws, pale silvery gray back with delicate darker graphite ticking and subtle forehead stripes, ringed thick gray tail with a charcoal tip. Keep the pointed ear tips clearly visible above the crown in every action.
 
 Huahua (花花), a LONGHAIRED dark brown tabby-and-white cat, bright pale leaf-GREEN eyes, tall upright tufted ears, rosy brown nose, dark forehead M, warm tan facial tufts and cheeks, broad fluffy WHITE throat ruff/bib, white mitten toes and white hind socks, dark mackerel-striped brown flanks, full flowing feathered belly and enormous bushy plume tail. The fluffy silhouette, green eyes and contrasting white bib are crucial.
 
