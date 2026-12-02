@@ -85,7 +85,7 @@ struct CatRoutine {
     }
 
     private enum Invitation: Equatable {
-        case yarn, plush, replayPlush, droppedPlush(PlushChase.Play), pillow(PillowSide)
+        case wash, yarn, plush, replayPlush, droppedPlush(PlushChase.Play), pillow(PillowSide)
     }
 
     private struct Beat {
@@ -100,7 +100,7 @@ struct CatRoutine {
             case .watchPlush(let duration, _): duration
             case .rouse: 470
             case .stretch: 1_600
-            case .wash: 3_080
+            case .wash: Milliseconds(CatRoutine.washFrames.count) * CatRoutine.washFrameDuration
             case .scratch: Milliseconds(CatRoutine.scratchFrames.count) * CatRoutine.scratchFrameDuration
             case .knead: 3_520
             case .look: 3_900
@@ -139,7 +139,9 @@ struct CatRoutine {
     private let firstContact: Milliseconds = 640
     private let secondContact: Milliseconds = 2_420
     private let rollDuration: Milliseconds = 760
-    private static let washFrames = [2, 0, 0, 1, 1, 2, 0, 1, 1, 2, 0, 1, 2, 2]
+    // Lower the paw, lick, lift and brush the cheek twice, then settle.
+    private static let washFrames = [3, 0, 0, 1, 2, 2, 1, 0, 0, 1, 2, 2, 1, 3, 3]
+    private static let washFrameDuration: Milliseconds = 210
     private static let scratchFrames = [0, 0, 2, 1, 2, 1, 2, 1, 2, 0, 1, 2, 1, 2, 1, 0, 3, 3]
     private static let scratchFrameDuration: Milliseconds = 115
     private static let kneadFrames = [1, 0, 0, 1, 2, 2, 1, 0, 1, 2, 2, 1, 0, 1, 2, 1]
@@ -203,6 +205,14 @@ struct CatRoutine {
             manualPlay = true
         } else {
             invitation = .yarn
+        }
+    }
+
+    mutating func inviteToWash() {
+        if currentHabit == .wash {
+            manualPlay = true
+        } else {
+            invitation = .wash
         }
     }
 
@@ -346,6 +356,8 @@ struct CatRoutine {
             let waking: Bool
             if case .nap = beats.first?.motion { waking = true } else { waking = false }
             switch invitation {
+            case .wash:
+                start(.wash, at: now, daylight: daylight, onRequest: true, waking: waking)
             case .yarn:
                 start(.play, at: now, daylight: daylight, onRequest: true, waking: waking)
             case .droppedPlush(let play):
@@ -466,7 +478,9 @@ struct CatRoutine {
             if firstNap { append(.scratch) }
             lastNapSpot = target
         case .stretch: append(.stretch)
-        case .wash: append(.wash)
+        case .wash:
+            if waking { append(.rouse) }
+            append(.wash)
         case .scratch: append(.scratch)
         case .stroll: append(.stroll, to: strollDestination())
         case .knead:
@@ -567,7 +581,8 @@ struct CatRoutine {
             placement.stretch = CGSize(width: 1 + 0.047 * reach, height: 1 - 0.025 * reach)
             return CatRoutineFrame(pose: pose, placement: placement)
         case .wash:
-            return CatRoutineFrame(pose: .wash(Self.washFrames[Int(elapsed / 220)]), placement: beat.placement)
+            let tile = Self.washFrames[Int(elapsed / Self.washFrameDuration)]
+            return CatRoutineFrame(pose: .wash(tile), placement: beat.placement)
         case .scratch:
             let tile = Self.scratchFrames[Int(elapsed / Self.scratchFrameDuration)]
             var placement = beat.placement
@@ -718,7 +733,10 @@ struct CatRoutine {
         case .stretch:
             if (280..<900).contains(elapsed) { return 900 }
             return min(beat.duration, elapsed + 40)
-        case .wash, .knead:
+        case .wash:
+            let step = Self.washFrameDuration
+            return min(beat.duration, (elapsed / step + 1) * step)
+        case .knead:
             return min(beat.duration, (elapsed / 220 + 1) * 220)
         case .scratch:
             let step = Self.scratchFrameDuration

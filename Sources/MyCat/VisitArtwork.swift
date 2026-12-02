@@ -81,8 +81,20 @@ enum VisitArtwork {
         return p.image()
     }
 
-    static let tail = sprite(["........hh", ".......hss", "......hss.", "....ggsg..", ".ggssgg...", "ggssg....."],
-                             ["g": 0xd99056, "s": 0x855040, "h": 0xf8bc79])
+    static let tail = boxTail(for: .orange)
+
+    static func boxTail(for coat: CatCoat) -> CGImage {
+        let colors: [Character: UInt32]
+        switch coat {
+        case .orange: colors = ["g": 0xd99056, "s": 0x855040, "h": 0xf8bc79]
+        case .xiaomi: colors = ["g": 0xc4c1bc, "s": 0x767471, "h": 0x504d4c]
+        case .huahua:
+            return sprite([".......ssh", "......hssh", "....ggsssh", "...gghsgs.", ".ggssgg...", "ggssgg...."],
+                          ["g": 0x92765e, "s": 0x483831, "h": 0xb89e82])
+        case .songshu: colors = ["g": 0xe3a369, "s": 0xbd8053, "h": 0xedc298]
+        }
+        return sprite(["........hh", ".......hss", "......hss.", "....ggsg..", ".ggssgg...", "ggssg....."], colors)
+    }
 
     static func neighbor(dog: Bool, step: Int) -> CGImage {
         if dog {

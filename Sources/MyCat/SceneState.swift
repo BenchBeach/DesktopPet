@@ -15,7 +15,7 @@ enum SceneMode: Equatable {
 }
 
 enum SceneAction: Equatable {
-    case pet, feed, glass, person, monitor, keyboard, mouse, yarn, plush, dragArea
+    case pet, feed, wash, glass, person, monitor, keyboard, mouse, yarn, plush, dragArea
     case prop(RoomProp)
     case gift, useFeather, workday, box, placeBox(CGPoint), neighbor
     case movePlush(CGPoint), dropPlush(CGPoint), cancelPlushDrag
@@ -140,6 +140,7 @@ struct SceneState {
     private(set) var lowPower = false
 
     var screenKeepsakes: ScreenKeepsakes { screenWork.keepsakes }
+    var canRequestWash: Bool { !handingOffCat && !dragging && story == nil && !visits.busy && !visits.finishing }
 
     init(mode: SceneMode, quiet: Bool, screenKeepsakes: ScreenKeepsakes = ScreenKeepsakes(), mementos: CatMementos = CatMementos()) {
         visits = CatVisits(mementos: mementos)
@@ -256,6 +257,9 @@ struct SceneState {
             if case .placeBox(let point) = action { visits.placeBox(point, from: lastVisit, at: now) }
             else { visits.placeBox(nil, from: lastVisit, at: now) }
         case .workday: break
+        case .wash:
+            guard canRequestWash else { return }
+            routine.inviteToWash()
         case .pet, .feed:
             guard !handingOffCat, story == nil, !dragging, routine.frame(at: now).canInterrupt else { return }
             guard catMotion == nil else { return }

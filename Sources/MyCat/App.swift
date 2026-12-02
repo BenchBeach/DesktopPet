@@ -57,7 +57,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private let modeItem = NSMenuItem()
     private let feedItem = NSMenuItem()
-    private var pendingMenuVisit: SceneAction?
+    private let washItem = NSMenuItem()
+    private var pendingMenuAction: SceneAction?
     private let workdayItem = NSMenuItem()
     private let giftItem = NSMenuItem()
     private let neighborItem = NSMenuItem()
@@ -85,7 +86,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         roomScale = RoomScale(rawValue: UserDefaults.standard.integer(forKey: "roomScale")) ?? .standard
         let appearance = RoomAppearance(
             window: UserDefaults.standard.string(forKey: "windowScene").flatMap(WindowScene.init(rawValue:)) ?? .neighborhood,
-            coat: UserDefaults.standard.string(forKey: "catCoat").flatMap(CatCoat.init(rawValue:)) ?? .orange
+            coat: CatCoat(savedValue: UserDefaults.standard.string(forKey: "catCoat"))
         )
         self.appearance = appearance
         let rect = CGRect(origin: .zero, size: mode.canvas)
@@ -262,9 +263,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
             state.clearDesktopActivity()
         }
         if visible { state.accountForLateDraw(at: now) }
-        if visible, let pendingMenuVisit {
-            self.pendingMenuVisit = nil
-            state.perform(pendingMenuVisit, at: now)
+        if visible, let pendingMenuAction {
+            self.pendingMenuAction = nil
+            state.perform(pendingMenuAction, at: now)
         }
         let update = state.update(at: now)
         scene.render(update.frame)
@@ -357,6 +358,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(.separator())
         add(modeItem, "展开小房间", action: #selector(toggleMode), to: menu)
         add(feedItem, "喂小鱼", action: #selector(feed), to: menu)
+        add(washItem, "看小猫洗脸", action: #selector(wash), to: menu)
         add(giftItem, "陪猫看小鸟", action: #selector(findGift), to: menu)
         add(neighborItem, "看看窗外的邻居", action: #selector(visitNeighbor), to: menu)
         add(workdayItem, "今天收工", action: #selector(workday), to: menu)
@@ -399,6 +401,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         giftItem.title = state.visits.giftMenuTitle
         giftItem.isHidden = state.mode != .cat && !state.visits.hasFeather
         let canVisit = requestedVisible && screensAwake && sessionActive && handoff == nil
+        washItem.isEnabled = canVisit && state.canRequestWash
         giftItem.isEnabled = canVisit && state.visits.giftMenuEnabled
         neighborItem.isHidden = state.mode != .room
         neighborItem.isEnabled = canVisit && !state.visits.finishing
@@ -522,21 +525,22 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         placeWindow()
     }
 
-    private func playMenuVisit(_ action: SceneAction) {
-        pendingMenuVisit = action
+    private func playMenuAction(_ action: SceneAction) {
+        pendingMenuAction = action
         panel.orderFrontRegardless()
         refresh()
     }
 
-    @objc private func findGift() { playMenuVisit(.gift) }
-    @objc private func visitNeighbor() { playMenuVisit(.neighbor) }
+    @objc private func findGift() { playMenuAction(.gift) }
+    @objc private func visitNeighbor() { playMenuAction(.neighbor) }
     @objc private func workday() {
         if state.mode == .cat { toggleMode() }
-        playMenuVisit(.workday)
+        playMenuAction(.workday)
         updateMenu()
     }
 
     @objc private func feed() { perform(.feed) }
+    @objc private func wash() { playMenuAction(.wash) }
     @objc private func quitApp() { NSApplication.shared.terminate(nil) }
 
     private func placeWindow() {

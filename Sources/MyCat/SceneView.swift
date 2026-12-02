@@ -462,7 +462,7 @@ final class SceneView: NSView {
             prop.isHidden = true
             stage.addSublayer(prop)
         }
-        tail.contents = appearance.coat.tint(VisitArtwork.tail)
+        tail.contents = VisitArtwork.boxTail(for: appearance.coat)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("MyCat")
@@ -490,7 +490,7 @@ final class SceneView: NSView {
         CATransaction.setDisableActions(true)
         if roomAppearance.window != appearance.window { room?.setWindowScene(appearance.window) }
         if roomAppearance.coat != appearance.coat {
-            tail.contents = appearance.coat.tint(VisitArtwork.tail)
+            tail.contents = VisitArtwork.boxTail(for: appearance.coat)
             cat.artwork = artwork ?? CatArtwork(coat: appearance.coat)
         }
         roomAppearance = appearance

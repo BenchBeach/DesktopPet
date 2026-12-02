@@ -10,6 +10,7 @@ enum SceneChecks {
         ambientAndVisibility()
         catLifeAndPlane()
         compactCatLife()
+        faceWashing()
         idleStrolls()
         catHandoff()
         desktopReflection()
@@ -333,6 +334,27 @@ enum SceneChecks {
         expect(quiet.update(at: 8_100).frame.cat == .pet(0))
         quiet.setVisible(false, at: 8_200)
         expect(quiet.update(at: 8_200).deadline == nil)
+    }
+
+    private static func faceWashing() {
+        for mode in [SceneMode.room, .cat] {
+            var state = SceneState(mode: mode, quiet: true)
+            state.setVisible(true, at: 0)
+            let rest = state.update(at: 0).frame
+            state.perform(.wash, at: 100)
+            var now: Milliseconds = 100
+            var poses: [CatPose] = []
+            while now < 5_000 {
+                let update = state.update(at: now)
+                expect(update.frame.catPlacement == rest.catPlacement && update.frame.plush == rest.plush)
+                if update.frame.cat != poses.last { poses.append(update.frame.cat) }
+                guard case .wash = update.frame.cat else { break }
+                guard let next = update.deadline, next > now else { fatalError("Missing wash frame deadline") }
+                now = next
+            }
+            expect(poses == [.wash(3), .wash(0), .wash(1), .wash(2), .wash(1), .wash(0),
+                             .wash(1), .wash(2), .wash(1), .wash(3), .sit])
+        }
     }
 
     private static func idleStrolls() {
@@ -829,7 +851,8 @@ enum SceneChecks {
             expect(leaning.bytes[feet...] == seated.bytes[feet...])
         }
         let life = Artwork.catLifeAtlas()
-        expect(life.tiles[.wash(1)] != nil && life.tiles[.knead(2)] != nil && life.tiles[.gaze(2)] != nil)
+        expect((0..<4).allSatisfy { life.tiles[.wash($0)] != nil })
+        expect(life.tiles[.knead(2)] != nil && life.tiles[.gaze(2)] != nil)
         expect(life.tiles[.rub(1)] != nil && life.tiles[.hunt(1)] != nil && life.tiles[.mouth(2)] != nil)
         expect((0..<4).allSatisfy { life.tiles[.scratch($0)] != nil && life.tiles[.wrestle($0)] != nil })
         expect(atlas.tiles[.nap] != nil && atlas.tiles[.shake(1)] != nil)
@@ -875,18 +898,20 @@ enum SceneChecks {
         expect(alpha(in: scenes[1].skyMask, x: 79, y: 57) == 0)
         expect(alpha(in: scenes[2].skyMask, x: 8, y: 51) == 0)
         expect(alpha(in: scenes[2].skyMask, x: 65, y: 54) == 255)
-        let coats = [
-            (Artwork.catAtlas(), Artwork.catAtlas(coat: .brownTabby), [CatPose.sit, .nap, .defensive(3)]),
-            (Artwork.catLifeAtlas(), Artwork.catLifeAtlas(coat: .brownTabby),
-             [CatPose.step(1), .wash(1), .mouth(1), .scratch(1), .wrestle(2)]),
-        ]
-        for (orange, tabby, poses) in coats {
-            expect(orange.tiles == tabby.tiles)
-            for pose in poses {
-                let original = SpriteRaster(orange.image.cropping(to: orange.tiles[pose]!)!)
-                let recolored = SpriteRaster(tabby.image.cropping(to: tabby.tiles[pose]!)!)
-                expect(original.bytes != recolored.bytes)
-                expect(stride(from: 3, to: original.bytes.count, by: 4).allSatisfy { original.bytes[$0] == recolored.bytes[$0] })
+        expect(CatCoat.allCases.map(\.title) == ["橘猫", "小咪", "花花", "松鼠"])
+        expect(CatCoat(savedValue: "brownTabby") == .huahua && CatCoat(savedValue: nil) == .orange)
+        let orange = CatArtwork(coat: .orange)
+        var drawings: [CatPose: Set<Data>] = [:]
+        for coat in CatCoat.allCases {
+            expect(CatCoat(savedValue: coat.rawValue) == coat)
+            let cat = coat == .orange ? orange : CatArtwork(coat: coat)
+            expect(cat.base.tiles == orange.base.tiles && cat.life.tiles == orange.life.tiles)
+            for pose in [CatPose.sit, .blink, .defensive(3), .nap, .step(1), .wash(2), .knead(1),
+                         .gaze(2), .mouth(1), .scratch(1), .wrestle(2)] {
+                let atlas = cat.base.tiles[pose] == nil ? cat.life : cat.base
+                let tile = SpriteRaster(atlas.image.cropping(to: atlas.tiles[pose]!)!)
+                expect(tile.bytes[3] == 0 && stride(from: 3, to: tile.bytes.count, by: 4).contains { tile.bytes[$0] > 200 })
+                expect(drawings[pose, default: []].insert(Data(tile.bytes)).inserted)
             }
         }
     }

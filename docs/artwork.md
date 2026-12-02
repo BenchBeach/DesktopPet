@@ -10,17 +10,49 @@
 | [Person.png](../support/Art/Person.png) | 四种完整坐姿，包含双腿、鞋和椅轮 |
 | [AppIcon.icns](../support/AppIcon.icns) | 以橘猫和拱窗组合的 macOS 应用图标 |
 | [CatLife.png](../support/Art/CatLife.png) | 睡醒伸展、四步步态、起跳落地和拨毛线球 |
-| [CatHabits.png](../support/Art/CatHabits.png) | 九帧舔爪洗脸、交替踩奶和抬头看窗 |
+| [CatWash.png](../support/Art/CatWash.png) | 四帧舔爪、抬爪、擦脸颊和放爪 |
+| [CatHabits.png](../support/Art/CatHabits.png) | 六帧交替踩奶和抬头看窗 |
 | [CatFloor.png](../support/Art/CatFloor.png) | 九帧蹭腿、扑玩偶和叼咬 |
 | [CatPlay.png](../support/Art/CatPlay.png) | 八帧后腿挠耳后、抱玩偶和侧躺蹬腿 |
 | [WindowCity.png](../support/Art/WindowCity.png) | 繁华都市，远处楼群和穿过街区的车流灯带 |
 | [WindowFields.png](../support/Art/WindowFields.png) | 乡村田园，农舍、田埂和远山 |
 
+## 小咪、花花和松鼠
+
+macOS 版为每只猫加载六张独立的透明姿势表。小咪保留低折耳、银灰背毛与深色尾尖。花花保留绿眼、白围脖与蓬松的长尾。松鼠保留鼻梁白纹、白腿与橘色背斑。原始照片用于造型参考，应用中只收录像素画。[三只猫的素材目录](../support/Art/Cats)
+
+使用内置图像生成工具。每次绘制使用下方的通用提示、一段对应角色描述和一段动作说明。后续动作还参考同一只猫的首张坐姿表。每张姿势表均按脚底与动作接触点对齐到 96 × 96 px 画格。
+
+<details>
+<summary>展开角色与动作绘制提示</summary>
+
+```
+Use case identity-preserve. Make production game animation sprites for MyCat. Reference image 1 identifies the real pet; draw that animal alone. Image 2 specifies pixel-art style, camera, posture, relative sprite placement and the exact row/column order. Replace the orange model in every cell with this particular photographed cat. Use polished warm-edged small-scale hand-pixelled silhouettes, natural cat anatomy, accurately recognizable markings. Side three-quarter view facing RIGHT in every cell. Give legible clustered pixels, consistent cat proportions and stable markings and fur length. Each cell shows one whole cat on GENUINELY transparent alpha, generous clear gutters. No extra animals, humans, furnishings, props, shadows, matte, rectangular backdrops, type, symbols, lines or borders. Keep rows and columns regularly spaced with absolutely no clipping or overlap.
+
+Xiaomi (小咪), the silver-shaded cat in the foreground of the portrait. A plush, sturdy, round-faced silver-white cat, small LOW FOLDED ears angled sideways, large dark olive-gold eyes, a pale white blaze down the nose, white cheeks, throat/chest and paws, pale silvery gray back with delicate darker graphite ticking and subtle forehead stripes, ringed thick gray tail with a charcoal tip. The folded ears and very pale silver coat are crucial.
+
+Huahua (花花), a LONGHAIRED dark brown tabby-and-white cat, bright pale leaf-GREEN eyes, tall upright tufted ears, rosy brown nose, dark forehead M, warm tan facial tufts and cheeks, broad fluffy WHITE throat ruff/bib, white mitten toes and white hind socks, dark mackerel-striped brown flanks, full flowing feathered belly and enormous bushy plume tail. The fluffy silhouette, green eyes and contrasting white bib are crucial.
+
+Songshu (松鼠), an orange-and-WHITE bicolor. Predominantly WHITE face below the eyes, white muzzle with a clear white blaze up the middle of the nose between warm ginger forehead/ears. Olive-amber eyes. Lush white collar, belly and long clean white legs and feet. One solid ginger saddle over the upper back, white mid-flank, another ginger rump patch and a furry ginger tail. Soft medium-length fur, pink nose, upright ears. Keep the large areas of pure white and distinct patches; this is a bicolor, not a full orange tabby.
+
+12 sprites, EXACTLY 3 columns × 4 rows, portrait grid. Row 1 sit with open eyes, same pose closed eyes, curled up asleep. Row 2 gathered paws while being gently carried (no person), sitting upright alert, defensive arched-back standing with bristled tail and tilted head. Row 3 three low kneading poses with alternating front paws. Row 4 three seated looking poses, looking level, slightly upward, then farther upward. Match cell order in the pose reference exactly.
+
+12 sprites EXACTLY 4 columns × 3 rows. Row 1 curled sleep head down; waking head raised but body down; classic deep front stretch with rump raised, front feet reaching right; rising. Row 2 a genuine four-beat WALK cycle moving to the right, near and far paws alternate, same body scale. Row 3 coil into takeoff; AIRBORNE jumping right body extended and paws off floor; forepaws landing; seated reaching forward to tap an invisible ball. Same gestures and facing as reference.
+
+9 sprites EXACTLY 3 columns × 3 rows. Row 1 walk up with tail high, eyes closed rubbing cheek to the right on an INVISIBLE leg, step through. Row 2 crouch low ready to hunt, pounce/reach one paw forward, sink into a low two-paw hold. Row 3 lower muzzle to pick up invisible mouse, lift head gripping it, then carry it in a standing pose. No toy or human visible. Follow reference locations and gestures.
+
+12 sprites EXACTLY 4 columns × 3 rows. Row 1 sits, raises a HIND paw toward ear, scratches behind ear with hind foot, lowers hind paw. Row 2 gather an invisible toy, roll on side holding it with forepaws, a hind-leg bunny kick, retract kicking leg; both near-side forepaws naturally bent. Row 3 the four precise FACE WASH poses: lick back of lifted paw, raise flexed forepaw under cheek, tilt cheek into paw, lower that paw and relax. EXACTLY two forelegs: ONE planted forepaw and ONE raised forepaw in every washing frame. Leave a visible gap between the SINGLE supporting forepaw and the fluffy tail. No drawn mouse.
+
+Image 3 is the approved pixel sprite character design for this same cat. Use it for face, markings, body proportions and exact palette only; follow image 2 for poses, frame count and layout. Draw different poses in every cell and leave 8% clear outer gutters.
+```
+
+</details>
+
 ## 猫咪动作的造型基准
 
-补画动作时以 `Tabby.png` 左上格的坐姿作角色参考，核对三笔额纹、奶油色口鼻与胸口、眼形和右上侧的暖光。洗脸、踩奶、看窗、地板互动、挠耳和抱玩偶三张动作表按这个基准重绘。炸毛单独替换基础表右下格，保留歪头、弓背和竖尾的剪影。
+补画动作时以 `Tabby.png` 左上格的坐姿作角色参考，核对三笔额纹、奶油色口鼻与胸口、眼形和右上侧的暖光。洗脸、踩奶、看窗、地板互动、挠耳和抱玩偶的动作表按这个基准重绘。炸毛单独替换基础表右下格，保留歪头、弓背和竖尾的剪影。
 
-同一段动作共用缩放比例，按足底或侧躺时身体的最低处对齐 96 × 96 画格。换成狸花配色后再检查一次五官与条纹。叼玩具和捡礼物还要带着实际道具回放，检查道具和嘴的接触点。
+同一段动作共用缩放比例，按足底或侧躺时身体的最低处对齐 96 × 96 画格。在每只猫的动作表中分别核对五官、花纹和落脚位置。叼玩具和捡礼物还要带着实际道具回放，检查道具和嘴的接触点。
 
 ## 后腿挠痒和布老鼠打闹
 
@@ -36,7 +68,7 @@ True transparent RGBA outside the cats and between cells. No toy drawn anywhere,
 
 ## 可切换窗景
 
-都市、田园窗景使用内置图像生成工具，由文字生成原始插画，再以面积采样缩至 140 × 122 px。应用将它们合成在同一扇拱窗内，沿用窗台花盆，并为云层、上午、白天和夜晚生成各自的遮罩与色板。狸花猫使用现有透明动作帧的灰褐毛色调色板，沿用原有条纹和眼睛细节。
+都市、田园窗景使用内置图像生成工具，由文字生成原始插画，再以面积采样缩至 140 × 122 px。应用将它们合成在同一扇拱窗内，沿用窗台花盆，并为云层、上午、白天和夜晚生成各自的遮罩与色板。
 
 ### 繁华都市
 
@@ -80,9 +112,25 @@ ROW 3 is gently picking up and mouthing a plush mouse that will be composited la
 Show only the cat. The person, toy and floor are fully absent. Real transparent alpha throughout, clean silhouette edges, no fake checkerboard or colored plates, no cast shadows, no scenery, no text, no borders, no markings outside the sprite. Keep the cat readable as polished pixel art at about sixty screen pixels tall.
 ```
 
-## 洗脸、踩奶和看窗
+## 洗脸
 
-使用内置图像生成工具，以 `CatLife.png` 为造型参考。将选用的九帧重新对齐足底、缩放并打包为 288 × 288 px 的透明姿势表。睡姿和甩头沿用现有猫素材，鼻涕泡和破裂水点由原生像素图层绘制。
+使用内置图像生成工具，以 `Tabby.png` 左上格为参考重绘四帧。四帧共用缩放比例，一只前爪始终撑地，另一只从胸前抬起。卷尾和支撑爪之间留出透明空隙，在桌宠的实际尺寸下也能看清。
+
+第一轮绘制动作。
+
+```
+Using the top-left seated orange tabby in the reference as the character model, draw FOUR registered animation keyframes of a cat washing its cheek. Square transparent sprite sheet, 2 columns x 2 rows. Same full cat in each quadrant, facing right in side-three-quarter view, same rump, curled tail wrapped around rear feet, planted far forepaw and baseline in every frame. Frame 1 top left: cat dips its nose to lick the back of its slightly lifted near forepaw, a tiny pink tongue touches fur at chest height. Frame 2 top right: tongue tucked away, eyes softly closed, bent near foreleg lifts the small mitten-like paw to its lower cheek; cat tilts its head down toward the paw. Frame 3 bottom left: it rubs its cheek sideways against the OUTSIDE of the curled forepaw. The head does much of the movement, muzzle and eyes stay clearly readable, wrist flexed inward, elbow low and close to the ribcage, hand stays below eye level. Frame 4 bottom right: it lowers that paw toward the ground, lifts its head, contented half-blink. Emphasize natural domestic-cat joint anatomy and soft folded foreleg. Match the reference's mature tabby proportions, orange and cream markings, dark reddish-brown pixel outline, golden rim light, crisp clustered pixel art at small game sprite scale. Draw each full silhouette with generous alpha gutters, no labels, no props, no floor or shadows. Actual transparent background.
+```
+
+第二轮校正前腿。
+
+```
+Precise anatomical correction to this exact 2×2 sprite sheet, all four panels. Each drawing currently has an unwanted EXTRA front leg/foot on the floor. Fully remove this limb in every panel. At the floor line the only two shapes should be (left) the thick ringed curled tail and (right) ONE cream paw connected to ONE slim straight planted foreleg. Open a clearly visible transparent gap between the tip of the tail and this single foot. Absolutely no tiny cream nub/toes, extra central foot or extra leg behind the visible one. The hind paws are tucked entirely beneath the rump and tail, both invisible. Top left especially: REMOVE the entire prominent straight striped foreleg running from the shoulder to the ground immediately right of the tail, and its cream toes. The foreleg ending at the raised licking paw needs to join the near shoulder directly, bending forward over the chest. Preserve the lifted or lowering paw and the other slim supporting foreleg. In the other three panels erase the little foot and dark vertical limb lodged between the tail and larger foot. The two visible paw tips per cat are ONE at the cheek or in midair and ONE on the floor. Copy the same simple lower-body silhouette with a single upright weight-bearing foreleg across all four panels. Preserve the same tabby, fur colors, crisp pixels, cheek grooming poses, face, scale, location, 2×2 arrangement and transparent background. No text, scenery or shadows.
+```
+
+## 踩奶和看窗
+
+以下是原九帧动作表的生成提示。现用的 `CatHabits.png` 保留踩奶和看窗两行，尺寸为 288 × 192 px。睡姿和甩头沿用现有猫素材，鼻涕泡和破裂水点由原生像素图层绘制。
 
 ```
 Use case: stylized-concept.

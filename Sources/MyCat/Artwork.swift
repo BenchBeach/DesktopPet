@@ -222,7 +222,7 @@ enum Artwork {
     }
 
     static func catAtlas(coat: CatCoat = .orange) -> Atlas<CatPose> {
-        let sheet = coat.tint(asset("Tabby", width: 288, height: 192))
+        let sheet = asset("Tabby", width: 288, height: 192, subdirectory: coat.artDirectory)
         let frames = (0..<6).map { index in
             sheet.cropping(to: CGRect(x: index % 3 * 96, y: index / 3 * 96, width: 96, height: 96))!
         }
@@ -237,7 +237,7 @@ enum Artwork {
     }
 
     private static func addSleepFrames(to atlas: inout AtlasBuilder<CatPose>, coat: CatCoat) {
-        let life = coat.tint(asset("CatLife", width: 384, height: 288))
+        let life = asset("CatLife", width: 384, height: 288, subdirectory: coat.artDirectory)
         let nap = life.cropping(to: CGRect(x: 0, y: 0, width: 96, height: 96))!
         let wake = life.cropping(to: CGRect(x: 96, y: 0, width: 96, height: 96))!
         let awakePixels = SpriteRaster(wake)
@@ -256,12 +256,12 @@ enum Artwork {
     }
 
     static func catLifeAtlas(coat: CatCoat = .orange) -> Atlas<CatPose> {
-        let image = coat.tint(asset("CatLife", width: 384, height: 288))
+        let image = asset("CatLife", width: 384, height: 288, subdirectory: coat.artDirectory)
         let poses: [CatPose] = [
             .nap, .wake, .stretch, .rise, .step(0), .step(1), .step(2), .step(3),
             .crouch, .leap, .land, .bat
         ]
-        var atlas = AtlasBuilder<CatPose>(width: 672, height: 576)
+        var atlas = AtlasBuilder<CatPose>(width: 768, height: 576)
         var frames: [CatPose: SpriteRaster] = [:]
         for (index, pose) in poses.enumerated() where pose != .nap && pose != .wake {
             let tile = CGRect(x: index % 4 * 96, y: index / 4 * 96, width: 96, height: 96)
@@ -274,12 +274,13 @@ enum Artwork {
             let frame = frames[from]!.tween(to: frames[to]!, by: 0.53, landmarks: marks).image()
             atlas.add(.between(transition), width: 96, height: 96) { $0.draw(frame, x: 0, y: 0, width: 96, height: 96) }
         }
-        let habitPoses = (0..<3).map(CatPose.wash) + (0..<3).map(CatPose.knead) + (0..<3).map(CatPose.gaze)
+        let habitPoses = (0..<3).map(CatPose.knead) + (0..<3).map(CatPose.gaze)
         let floorPoses = (0..<3).map(CatPose.rub) + (0..<3).map(CatPose.hunt) + (0..<3).map(CatPose.mouth)
         let playPoses = (0..<4).map(CatPose.scratch) + (0..<4).map(CatPose.wrestle)
-        for (name, columns, rows, poses) in [("CatHabits", 3, 3, habitPoses), ("CatFloor", 3, 3, floorPoses),
+        for (name, columns, rows, poses) in [("CatWash", 2, 2, (0..<4).map(CatPose.wash)),
+                                             ("CatHabits", 3, 2, habitPoses), ("CatFloor", 3, 3, floorPoses),
                                              ("CatPlay", 4, 2, playPoses)] {
-            let sheet = coat.tint(asset(name, width: columns * 96, height: rows * 96))
+            let sheet = asset(name, width: columns * 96, height: rows * 96, subdirectory: coat.artDirectory)
             for (index, pose) in poses.enumerated() {
                 let tile = CGRect(x: index % columns * 96, y: index / columns * 96, width: 96, height: 96)
                 let frame = sheet.cropping(to: tile)!
@@ -536,9 +537,9 @@ enum Artwork {
         return atlas.makeAtlas()
     }
 
-    static func asset(_ name: String, width: Int, height: Int) -> CGImage {
-        let file = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Art")
-            ?? URL(fileURLWithPath: "support/Art").appendingPathComponent(name + ".png")
+    static func asset(_ name: String, width: Int, height: Int, subdirectory: String = "Art") -> CGImage {
+        let file = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: subdirectory)
+            ?? URL(fileURLWithPath: "support").appendingPathComponent(subdirectory).appendingPathComponent(name + ".png")
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
               image.width == width, image.height == height else {
