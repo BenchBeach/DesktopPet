@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 enum ExportArtwork {
     static func main() throws {
         var sprites: [String: CGImage] = [:]
+        // Optional mouse contact and foreground paw bounds, in right-facing tile pixels.
+        var contacts: [String: [CGFloat]] = [:]
         func tile<K>(_ atlas: Atlas<K>, _ key: K) -> CGImage {
             atlas.image.cropping(to: atlas.tiles[key]!)!
         }
@@ -23,13 +25,27 @@ enum ExportArtwork {
                 sprites["screen\(i)-\(progress)"] = ScreenArtwork.monitor(frame)
             }
         }
-        for (i, coat) in CatCoat.allCases.enumerated() {
+        for coat in CatCoat.allCases {
+            let key = coat.rawValue + "-"
+            sprites[key + "tail"] = VisitArtwork.boxTail(for: coat)
+            if let contact = coat.plushContacts {
+                contacts[key + "hunt2"] = [contact.catchX, 86]
+                for (i, bite) in contact.bites.enumerated() {
+                    contacts[key + "mouth" + String(i)] = [bite.x, bite.y]
+                }
+                for (i, hold) in contact.holds.enumerated() {
+                    let paw = hold.nearPaw
+                    contacts[key + "wrestle" + String(i)] = [
+                        hold.grip.x, hold.grip.y, paw.minX, paw.minY, paw.width, paw.height
+                    ]
+                }
+            }
             let cat = CatArtwork(coat: coat)
             for atlas in [cat.base, cat.life] {
                 for pose in atlas.tiles.keys {
                     if case .between = pose { continue }
                     let name = String(describing: pose).filter { $0.isLetter || $0.isNumber }
-                    sprites["cat\(i)-\(name)"] = tile(atlas, pose)
+                    sprites[key + name] = tile(atlas, pose)
                 }
             }
         }
@@ -57,7 +73,6 @@ enum ExportArtwork {
             sprites["bird\(i)"] = VisitArtwork.bird(wingUp: i == 1)
             sprites["box\(i)"] = VisitArtwork.box(inverted: i == 1)
         }
-        sprites["tail"] = VisitArtwork.tail
         for i in 0...6 {
             sprites["neighbor\(i)"] = VisitArtwork.neighbor(dog: false, step: i)
             sprites["dog\(i)"] = VisitArtwork.neighbor(dog: true, step: i)
@@ -77,7 +92,8 @@ enum ExportArtwork {
         var index = ""
         for (name, image, x, y) in entries {
             canvas.draw(image, x: x, y: y, width: image.width, height: image.height)
-            index += "\(name) \(x) \(y) \(image.width) \(image.height)\n"
+            let extra = (contacts[name] ?? []).map { " " + String(Double($0)) }.joined()
+            index += "\(name) \(x) \(y) \(image.width) \(image.height)\(extra)\n"
         }
         let dir = URL(fileURLWithPath: "Windows/Art", isDirectory: true)
         let destination = CGImageDestinationCreateWithURL(dir.appendingPathComponent("Sprites.png") as CFURL,

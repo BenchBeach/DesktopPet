@@ -15,6 +15,10 @@ using Forms = System.Windows.Forms;
 namespace MyCat {
     public class Settings {
         public bool Compact, Quiet, PassThrough, Inverted, KeepsFeather, FollowInput;
+        // Keep the v0.12 saved value 1 assigned to the tabby (now Huahua).
+        internal static readonly string[] CoatKeys = { "orange", "huahua", "xiaomi", "songshu" };
+        internal static readonly string[] CoatNames = { "橘猫", "花花", "小咪", "松鼠" };
+        internal string CatKey { get { return CoatKeys[Coat] + "-"; } }
         public int Scale = 2, Coat, Landscape;
         public double Left = double.NaN, Top = double.NaN, BoxX = 43, BoxY = 111;
         static readonly string FileName = Path.Combine(Environment.GetFolderPath(
@@ -25,7 +29,7 @@ namespace MyCat {
                 using (var input = File.OpenRead(FileName)) {
                     var p = (Settings)new XmlSerializer(typeof(Settings)).Deserialize(input);
                     p.Scale = Math.Max(1, Math.Min(3, p.Scale));
-                    p.Coat = p.Coat == 1 ? 1 : 0;
+                    if (p.Coat < 0 || p.Coat >= CoatKeys.Length) p.Coat = 0;
                     p.Landscape = Math.Max(0, Math.Min(2, p.Landscape));
                     if (!(p.BoxX >= 15 && p.BoxX <= 176 && p.BoxY >= 89 && p.BoxY <= 111)) {
                         p.BoxX = 43; p.BoxY = 111;
@@ -203,7 +207,8 @@ namespace MyCat {
             Item(items, IsVisible ? "隐藏小猫" : "显示小猫", ToggleVisible);
             if (!Pet.Resting) {
                 Item(items, "喂小鱼干", delegate { Pet.Start(Activity.Feed); });
-                Item(items, "和猫玩布老鼠", delegate { Pet.Start(Activity.Plush); });
+                Item(items, "看小猫洗脸", Pet.RequestWash).Enabled = IsVisible;
+                Item(items, "和猫玩布老鼠", Pet.InvitePlush);
                 Item(items, "陪猫看小鸟", delegate { Pet.Start(Activity.Feather); });
                 if (!prefs.Compact) Item(items, "看看窗外的邻居", delegate { Pet.Start(Activity.Neighbor); });
             }
@@ -213,7 +218,7 @@ namespace MyCat {
             items.Add(new Forms.ToolStripSeparator());
             Options("显示大小", new[] { "小", "标准", "大" }, prefs.Scale - 1,
                 delegate(int i) { prefs.Scale = i + 1; ResizePet(true); });
-            Options("猫咪外观", new[] { "橘猫", "狸花猫" }, prefs.Coat, delegate(int i) { prefs.Coat = i; });
+            Options("猫咪外观", Settings.CoatNames, prefs.Coat, delegate(int i) { prefs.Coat = i; });
             Options("窗外风景", new[] { "暮色小城", "繁华都市", "乡村田园" }, prefs.Landscape,
                 delegate(int i) { prefs.Landscape = i; });
             Item(items, "跟随电脑键鼠", delegate { prefs.FollowInput = !prefs.FollowInput; }, prefs.FollowInput);
@@ -250,32 +255,64 @@ namespace MyCat {
             else if (click && !dragged) Pet.Click(target);
             Remember();
         }
+        RenderTargetBitmap CaptureScene() {
+            Pet.UpdateLayout();
+            var frame = new RenderTargetBitmap((int)Width, (int)Height, 96, 96, PixelFormats.Pbgra32);
+            frame.Render(Pet);
+            return frame;
+        }
+        static void SavePreview(BitmapSource image, string name) {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            using (var file = File.Create(name)) encoder.Save(file);
+        }
+        void CheckCatInteractions(long elapsed) {
+            int w = (int)Width, h = (int)Height;
+            var sheet = new WriteableBitmap(w * Settings.CoatKeys.Length, h * 3, 96, 96, PixelFormats.Pbgra32, null);
+            for (int coat = 0; coat < Settings.CoatKeys.Length; coat++) {
+                prefs.Coat = coat;
+                for (int row = 0; row < 3; row++) {
+                    Pet.Reset();
+                    if (row == 0) {
+                        Pet.Start(Activity.Feed);
+                        Pet.RequestWash();
+                        Pet.Tick(elapsed += 1600);
+                        if (Pet.Action != Activity.Wash) throw new Exception("Queued wash did not start");
+                        Pet.Tick(elapsed += 850);
+                    } else {
+                        // Drop far to carry facing right, then by the paws to wrestle facing left.
+                        Pet.MoveProp(Target.Plush, new Point(row == 1 ? 75 : 23, 40));
+                        Pet.DropProp(Target.Plush);
+                        Pet.Tick(elapsed += row == 1 ? 1400 : 900);
+                        if (Pet.Action != Activity.Plush || Pet.MovingToy) throw new Exception("Plush drop failed");
+                    }
+                    var pixels = new byte[w * h * 4];
+                    CaptureScene().CopyPixels(pixels, w * 4, 0);
+                    sheet.WritePixels(new Int32Rect(coat * w, row * h, w, h), pixels, w * 4, 0);
+                }
+            }
+            SavePreview(sheet, "cats.png");
+        }
         internal void SmokeTest() {
             UpdateLayout();
             BuildMenu();
             if (!tray.Visible || menu.Items.Count < 8) throw new Exception("Tray menu missing");
+            long elapsed = 0;
             foreach (bool compact in new[] { false, true }) {
                 prefs.Compact = compact;
                 Pet.Reset();
                 ResizePet(true);
                 UpdateLayout();
-                Pet.UpdateLayout();
-                var preview = new RenderTargetBitmap((int)Width, (int)Height, 96, 96, PixelFormats.Pbgra32);
-                preview.Render(Pet);
-                var png = new PngBitmapEncoder();
-                png.Frames.Add(BitmapFrame.Create(preview));
-                using (var output = File.Create(compact ? "compact.png" : "room.png")) png.Save(output);
-                long elapsed = 0;
-                for (int coat = 0; coat < 2; coat++) {
+                SavePreview(CaptureScene(), compact ? "compact.png" : "room.png");
+
+                for (int coat = 0; coat < Settings.CoatKeys.Length; coat++) {
                     prefs.Coat = coat;
                     foreach (Activity action in Enum.GetValues(typeof(Activity))) {
                         if (compact && (action == Activity.ClockOut || action == Activity.Box || action == Activity.Neighbor || action == Activity.Yarn)) continue;
                         Pet.Start(action);
                         foreach (int step in new[] { 0, 500, 1000, 1800 }) {
                             Pet.Tick(elapsed += step);
-                            Pet.UpdateLayout();
-                            var frame = new RenderTargetBitmap((int)Width, (int)Height, 96, 96, PixelFormats.Pbgra32);
-                            frame.Render(Pet);
+                            var frame = CaptureScene();
                             var pixels = new byte[(int)(Width * Height) * 4];
                             frame.CopyPixels(pixels, (int)Width * 4, 0);
                             int opaque = 0;
@@ -285,10 +322,7 @@ namespace MyCat {
                     }
                 }
             }
-            Pet.Reset();
-            Pet.MoveProp(Target.Plush, new Point(70, 30));
-            Pet.DropProp(Target.Plush);
-            if (Pet.Action != Activity.Plush || Pet.MovingToy) throw new Exception("Plush drop failed");
+            CheckCatInteractions(elapsed);
             prefs.PassThrough = true;
             ApplyStyle();
             if ((GetStyle(new WindowInteropHelper(this).Handle, -20) & 0x20) == 0) throw new Exception("Click-through failed");

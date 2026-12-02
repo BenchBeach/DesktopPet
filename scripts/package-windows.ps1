@@ -37,7 +37,7 @@ try {
         }
     } finally { $smoke.Dispose() }
     if ($SavePreviews) {
-        Copy-Item (Join-Path $verify 'room.png'), (Join-Path $verify 'compact.png') $dist
+        Copy-Item (Join-Path $verify 'room.png'), (Join-Path $verify 'compact.png'), (Join-Path $verify 'cats.png') $dist
     }
     Move-Item -Force $tempZip $zip
     Get-FileHash $zip -Algorithm SHA256

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Media;
@@ -9,6 +10,9 @@ using System.Windows.Media.Imaging;
 namespace MyCat {
     sealed class Artwork {
         internal readonly Dictionary<string, BitmapSource> Sprites = new Dictionary<string, BitmapSource>();
+
+        internal readonly Dictionary<string, Point> Contacts = new Dictionary<string, Point>();
+        internal readonly Dictionary<string, Rect> NearPaws = new Dictionary<string, Rect>();
 
         internal Artwork() {
             var assembly = Assembly.GetExecutingAssembly();
@@ -24,15 +28,23 @@ namespace MyCat {
                     var frame = new CroppedBitmap(sheet, rect);
                     frame.Freeze();
                     Sprites.Add(item[0], frame);
+                    if (item.Length >= 7) {
+                        Contacts.Add(item[0], new Point(ParsePixel(item[5]), ParsePixel(item[6])));
+                        if (item.Length == 11) NearPaws.Add(item[0], new Rect(ParsePixel(item[7]), ParsePixel(item[8]),
+                            ParsePixel(item[9]), ParsePixel(item[10])));
+                    }
                 }
             }
         }
+        static double ParsePixel(string value) { return double.Parse(value, CultureInfo.InvariantCulture); }
     }
 
     enum Activity { Idle, Pet, Feed, Plush, Yarn, Box, Feather, Neighbor, ClockOut, Walk, Wash, Scratch, Nap, Nuzzle }
     enum Target { Desktop, Cat, Plush, Box, Yarn, Monitor, Keyboard, Person, Feather }
 
     sealed class Scene : FrameworkElement {
+        static readonly int[] WashFrames = { 3, 0, 0, 1, 2, 2, 1, 0, 0, 1, 2, 2, 1, 3, 3 };
+        const int WashFrameDuration = 210;
         readonly Artwork art;
         readonly Settings prefs;
         public Activity Action { get; private set; }
@@ -45,8 +57,11 @@ namespace MyCat {
         Point paws, start, destination, visibleToy;
         Rect catRect, toyRect, featherRect;
         long now, since, nextIdle, personUntil;
-        int idleIndex, round, channel, progress;
-        bool facingLeft;
+        int idleIndex, channel, progress, approachMs;
+        bool wrestle, nextWrestle;
+        Point toyOrigin, catchToy;
+        double PlaySize { get { return 48 * (prefs.Compact ? 0.88 : 0.73); } }
+        bool facingLeft, washRequested;
         string person = "rest";
         long hoverSince = -1, lastStroke = -1000;
         bool hoverPlayed;
@@ -84,7 +99,8 @@ namespace MyCat {
             t = Clamp(t, 0, 1);
             return new Point(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t - Math.Sin(t * Math.PI) * arc);
         }
-        public void Start(Activity action) {
+        public void Start(Activity action, bool? droppedWrestle = null) {
+            washRequested = false;
             Action = action;
             since = now;
             start = paws;
@@ -92,8 +108,7 @@ namespace MyCat {
             switch (action) {
                 case Activity.Idle: nextIdle = now + 7500; break;
                 case Activity.Plush:
-                    round++;
-                    destination = new Point(Clamp(Toy.X + (Toy.X >= paws.X ? -8 : 8), 18, CanvasWidth - 18), Toy.Y + 3);
+                    BeginChase(droppedWrestle);
                     break;
                 case Activity.Box: destination = Box; break;
                 case Activity.ClockOut: destination = new Point(110, 91); break;
@@ -104,8 +119,37 @@ namespace MyCat {
                 case Activity.Feather:
                     destination = prefs.Compact ? new Point(58, 43) : new Point(73, 96); break;
             }
-            if (Math.Abs(destination.X - start.X) > 1) facingLeft = destination.X < start.X;
+            if (action != Activity.Plush && Math.Abs(destination.X - start.X) > 1) facingLeft = destination.X < start.X;
             InvalidateVisual();
+        }
+        void BeginChase(bool? droppedWrestle) {
+            wrestle = droppedWrestle ?? nextWrestle;
+            nextWrestle = !wrestle;
+            toyOrigin = Toy;
+            double floor = prefs.Compact ? 43 : 111.4;
+            double x = Toy.X;
+            double half = PlaySize / 2;
+            Point catchPixel;
+            double reach = art.Contacts.TryGetValue(prefs.CatKey + "hunt2", out catchPixel)
+                ? (catchPixel.X - 48) * PlaySize / 96 : 11.5 * PlaySize / (48 * 0.73);
+            if (droppedWrestle.HasValue) {
+                facingLeft = x < half + reach || (x <= CanvasWidth - half - reach && x < paws.X);
+            } else {
+                facingLeft = x >= CanvasWidth / 2;
+                x += (facingLeft ? -1 : 1) * (prefs.Compact ? 24 : 36);
+            }
+            catchToy = new Point(Clamp(x, 8, CanvasWidth - 8), floor - 3);
+            destination = new Point(Clamp(catchToy.X + (facingLeft ? reach : -reach), half, CanvasWidth - half), floor);
+            approachMs = (int)Clamp((destination - start).Length * 15, 280, 1200);
+            Toy = catchToy;
+        }
+        public void InvitePlush() {
+            if (Action != Activity.Plush || now - since >= approachMs + 2000) Start(Activity.Plush);
+        }
+        public void RequestWash() {
+            if (Resting || Action == Activity.Wash) return;
+            if (Action == Activity.Idle || Action == Activity.Scratch || Action == Activity.Nap) Start(Activity.Wash);
+            else washRequested = true;
         }
         public void Tick(long elapsed) {
             now = elapsed;
@@ -120,15 +164,17 @@ namespace MyCat {
                 int length;
                 switch (Action) {
                     case Activity.Nuzzle: case Activity.Pet: case Activity.Feed: length = 1600; break;
-                    case Activity.Plush: case Activity.Box: case Activity.Feather: length = 4300; break;
-                    case Activity.Yarn: case Activity.Scratch: case Activity.Wash: length = 3000; break;
+                    case Activity.Plush: length = approachMs + 2450; break;
+                    case Activity.Box: case Activity.Feather: length = 4300; break;
+                    case Activity.Wash: length = WashFrames.Length * WashFrameDuration; break;
+                    case Activity.Yarn: case Activity.Scratch: length = 3000; break;
                     case Activity.Walk: length = 1250; break;
                     case Activity.Nap: case Activity.Neighbor: length = 6500; break;
                     default: length = 0; break;
                 }
                 if (length > 0 && age >= length) {
                     paws = Action == Activity.Box ? Home : destination;
-                    Start(Activity.Idle);
+                    Start(washRequested ? Activity.Wash : Activity.Idle);
                 }
             }
             InvalidateVisual();
@@ -146,8 +192,7 @@ namespace MyCat {
         public void DropProp(Target target) {
             if (target == Target.Plush) {
                 MovingToy = false;
-                Toy.Y = prefs.Compact ? 40 : 108.4;
-                Start(Activity.Plush);
+                Start(Activity.Plush, (Toy - paws).Length < 22);
             } else if (target == Target.Box) {
                 MovingBox = false;
                 prefs.BoxX = Box.X;
@@ -176,7 +221,7 @@ namespace MyCat {
         public void Click(Target target) {
             switch (target) {
                 case Target.Cat: Start(Activity.Pet); break;
-                case Target.Plush: Start(Activity.Plush); break;
+                case Target.Plush: InvitePlush(); break;
                 case Target.Box: prefs.Inverted = !prefs.Inverted; Start(Activity.Box); break;
                 case Target.Yarn: Start(Activity.Yarn); break;
                 case Target.Monitor: channel = (channel + 1) % 4; progress = 0; break;
@@ -224,6 +269,32 @@ namespace MyCat {
             Draw(dc, "yarn" + (Action == Activity.Yarn ? age / 150 % 4 : 0), 166, 69, 9, 9);
         }
 
+        // Draw in the right-facing cat tile. The parent transform mirrors the cat,
+        // mouse and foreground paw together when the cat turns left.
+        void DrawHeldMouse(DrawingContext dc, string key, double size, double grip) {
+            Point contact;
+            if (!art.Contacts.TryGetValue(key, out contact))
+                contact = wrestle ? new Point(66, 73) : new Point(73, 60);
+            var anchor = new Point(catRect.X + contact.X * size / 96, catRect.Y + contact.Y * size / 96);
+            var ground = new Point(facingLeft ? 2 * paws.X - catchToy.X : catchToy.X, catchToy.Y);
+            anchor = Mix(ground, anchor, grip, 0);
+            // Register the mouse's belly or back seam to the grip pixel.
+            double anchorX = 5.5 + (wrestle ? 0.5 * 11 / 27 : 0) * grip;
+            double anchorY = 3.5 + (wrestle ? 2 : -2) * 7.0 / 18 * grip;
+            dc.PushTransform(new RotateTransform((wrestle ? 12 : 14) * grip, anchor.X, anchor.Y));
+            Draw(dc, "plush", anchor.X - anchorX, anchor.Y - anchorY, 11, 7);
+            dc.Pop();
+            Rect patch;
+            if (grip > 0.45 && art.NearPaws.TryGetValue(key, out patch)) {
+                double scale = size / 96;
+                var paw = new Rect(catRect.X + patch.X * scale, catRect.Y + patch.Y * scale,
+                                   patch.Width * scale, patch.Height * scale);
+                dc.PushClip(new RectangleGeometry(paw, paw.Height / 2, paw.Height / 2));
+                dc.DrawImage(art.Sprites[key], catRect);
+                dc.Pop();
+            }
+        }
+
         protected override void OnRender(DrawingContext dc) {
             dc.PushTransform(new ScaleTransform(ActualWidth / CanvasWidth, ActualHeight / CanvasHeight));
             dc.PushClip(new RectangleGeometry(new Rect(0, 0, CanvasWidth, CanvasHeight)));
@@ -231,6 +302,7 @@ namespace MyCat {
             if (!prefs.Compact) Room(dc, age);
             string pose = "sit";
             double size = prefs.Compact ? 42 : 48;
+            double grip = -1;
             visibleToy = Toy;
             featherRect = Rect.Empty;
             switch (Action) {
@@ -240,7 +312,7 @@ namespace MyCat {
                     pose = "rub" + age / 260 % 3; break;
                 case Activity.Pet: pose = "pet" + age / 240 % 4; break;
                 case Activity.Feed: pose = "eat" + Math.Min(5, age / 240); break;
-                case Activity.Wash: pose = "wash" + age / 240 % 3; break;
+                case Activity.Wash: pose = "wash" + WashFrames[age / WashFrameDuration]; break;
                 case Activity.Scratch: pose = "scratch" + age / 170 % 4; break;
                 case Activity.Nap: pose = "nap"; break;
                 case Activity.Neighbor: pose = "gaze" + age / 600 % 3; break;
@@ -251,20 +323,33 @@ namespace MyCat {
                 case Activity.Walk:
                     paws = Mix(start, destination, age / 1250.0, 1);
                     pose = "step" + age / 150 % 4; break;
-                case Activity.Box: case Activity.Yarn: case Activity.Plush: case Activity.Feather:
+                case Activity.Plush:
+                    long playAge = age - approachMs;
+                    double approach = Clamp((double)age / approachMs, 0, 1);
+                    paws = Mix(start, destination, approach, prefs.Compact ? 2 : 6);
+                    visibleToy = Mix(toyOrigin, catchToy, Clamp(approach * 1.35, 0, 1), 2);
+                    double onFloor = approach * (1 - Clamp((playAge - 2020) / 430.0, 0, 1));
+                    size += (PlaySize - size) * onFloor;
+                    if (playAge < 0) pose = approach < 0.7 ? "step" + age / 140 % 4 : "hunt1";
+                    else if (playAge < 2000) {
+                        grip = Clamp(playAge / 200.0, 0, 1) * Clamp((2000 - playAge) / 280.0, 0, 1);
+                        if (wrestle) pose = playAge < 260 || playAge > 1860 ? "wrestle0" : "wrestle" + (1 + playAge / 150 % 3);
+                        else pose = playAge < 260 || playAge >= 1720 ? "mouth0" : "mouth" + (1 + playAge / 220 % 2);
+                    } else pose = "hunt2";
+                    break;
+                case Activity.Box: case Activity.Yarn: case Activity.Feather:
                     paws = Mix(start, destination, age / 1100.0, prefs.Compact ? 2 : 10);
                     if (age < 1100) pose = "step" + age / 140 % 4;
-                    else if (Action == Activity.Plush) {
-                        pose = round % 2 == 0 ? "wrestle" + age / 190 % 4 : "mouth" + age / 230 % 3;
-                        visibleToy = new Point(paws.X + (facingLeft ? -1 : 1) * size * 0.23, paws.Y - size * 0.28);
-                    } else if (Action == Activity.Yarn || Action == Activity.Feather) pose = age % 800 < 380 ? "bat" : "crouch";
+                    else if (Action == Activity.Yarn || Action == Activity.Feather) pose = age % 800 < 380 ? "bat" : "crouch";
                     else pose = "nap";
                     break;
             }
-            catRect = new Rect(paws.X - size * 0.5, paws.Y - size * 0.896, size, size);
+            catRect = new Rect(paws.X - size * 0.5, paws.Y - size * 86 / 96, size, size);
             dc.PushTransform(new ScaleTransform(facingLeft ? -1 : 1, 1, paws.X, paws.Y));
+            string catKey = prefs.CatKey + pose;
             if (!(Action == Activity.Box && age >= 1100))
-                dc.DrawImage(art.Sprites["cat" + prefs.Coat + "-" + pose], catRect);
+                dc.DrawImage(art.Sprites[catKey], catRect);
+            if (grip >= 0) DrawHeldMouse(dc, catKey, size, grip);
             if (pose == "nap" && Action != Activity.Box) {
                 double bubble = 4 + (Math.Sin(age / 420.0) + 1) * 1.8;
                 Draw(dc, "bubble", paws.X + size * 0.25, paws.Y - size * 0.34, bubble, bubble);
@@ -272,12 +357,15 @@ namespace MyCat {
             dc.Pop();
             catRect.Inflate(-size * 0.1, -size * 0.12);
             if (!prefs.Compact) {
-                if (Action == Activity.Box && age >= 1100) Draw(dc, "tail", Box.X + 10, Box.Y - 6, 8, 5);
+                if (Action == Activity.Box && age >= 1100) Draw(dc, prefs.CatKey + "tail", Box.X + 10, Box.Y - 6, 8, 5);
                 dc.DrawImage(art.Sprites[prefs.Inverted ? "box1" : "box0"], BoxRect);
             }
-            toyRect = new Rect(visibleToy.X - 5.5, visibleToy.Y - 3.5, 11, 7);
-            dc.DrawImage(art.Sprites["plush"], toyRect);
-            toyRect.Inflate(1.5, 1.5);
+            toyRect = Rect.Empty;
+            if (grip < 0) {
+                toyRect = new Rect(visibleToy.X - 5.5, visibleToy.Y - 3.5, 11, 7);
+                dc.DrawImage(art.Sprites["plush"], toyRect);
+                toyRect.Inflate(1.5, 1.5);
+            }
             if (Action == Activity.Feather || prefs.KeepsFeather) {
                 double x = prefs.Compact ? 74 : 85, y = prefs.Compact ? 34 : 87;
                 if (Action == Activity.Feather && age < 1400) {

@@ -1,6 +1,6 @@
 # DesktopPet · MyCat
 
-MyCat 是一个住在 Mac 或 Windows 桌面上的像素小猫。可以把它的小屋展开，也可以折叠成猫咪和一只布老鼠。macOS 版可以选择原来的橘猫，也可以让小咪（银渐层）、花花（长毛狸花）或松鼠（橘白）住进小屋。
+MyCat 是一个住在 Mac 或 Windows 桌面上的像素小猫。可以把它的小屋展开，也可以折叠成猫咪和一只布老鼠。两个平台都可以选择原来的橘猫，也可以让小咪（银渐层）、花花（长毛狸花）或松鼠（橘白）住进小屋。
 
 ## 玩法预览
 
@@ -72,7 +72,7 @@ MyCat 是一个住在 Mac 或 Windows 桌面上的像素小猫。可以把它的
 
 ![小咪、花花和松鼠的游戏内坐姿，从左到右分别是银渐层、长毛狸花和橘白](docs/screenshots/xiaomi-huahua-songshu.png)
 
-在 macOS 的「小屋设置 → 猫咪外观」里按名字选猫。旧版选过狸花猫的用户，升级后会见到花花。
+macOS 在「小屋设置 → 猫咪外观」里按名字选猫，Windows 则在小屋或托盘图标的右键菜单里选「猫咪外观」。旧版选过狸花猫的用户，升级后会见到花花。
 
 ![两间像素小屋，窗外分别是都市傍晚和田园白天](docs/screenshots/room-scenes.png)
 
@@ -86,7 +86,7 @@ MyCat 是一个住在 Mac 或 Windows 桌面上的像素小猫。可以把它的
 
 ### Windows 10 / 11（x64）
 
-下载 `MyCat-v0.12.0-windows-x64.zip`，先解压，再双击 `MyCat.exe`。素材已内嵌，可以把 EXE 放在喜欢的目录。发布包未做 Authenticode 签名。 [Windows 便携版下载](https://github.com/BenchBeach/DesktopPet/releases/tag/windows-v0.12.0)
+下载 `MyCat-v0.13.1-windows-x64.zip`，先解压，再双击 `MyCat.exe`。素材已内嵌，可以把 EXE 放在喜欢的目录。升级时先从托盘退出旧版，再替换 EXE，原来的设置会保留。发布包未做 Authenticode 签名。 [Windows 便携版下载](https://github.com/BenchBeach/DesktopPet/releases/tag/windows-v0.13.1)
 
 右键小屋或任务栏通知区域的 MyCat 图标打开菜单，左键托盘图标可以隐藏或找回小猫。可以折叠小屋、换猫和窗景、摸猫、喂鱼、拖动布老鼠或纸箱，也可以陪猫看鸟、看窗外邻居或让它在收工后睡上椅子。点小屏换项目，点键盘推进进度。鼠标穿透开启后，可以从托盘菜单关闭。
 
